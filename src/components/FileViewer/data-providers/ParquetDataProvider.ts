@@ -20,6 +20,7 @@ export interface DataProvider {
   loadMetadata(): Promise<DataMetadata>;
   loadData(offset: number, limit: number, sheetIndex?: number): Promise<Record<string, unknown>[]>;
   switchSheet?(sheetIndex: number): Promise<void>;
+  dispose?(): void;
 }
 
 /**

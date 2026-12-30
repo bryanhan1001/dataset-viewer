@@ -59,7 +59,7 @@ function createProvider(
     case 'csv':
       return new CsvDataProvider(filePath, fileSize);
     case 'orc':
-      return new OrcDataProvider(filePath, fileSize);
+      return new OrcDataProvider(filePath, fileSize, previewContent);
     default:
       throw new Error(`Unsupported file type: ${fileType}`);
   }
@@ -106,6 +106,7 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
   // Refs
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const dataProviderRef = useRef<DataProvider | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   // 打开内容详情弹窗
   const openContentModal = (value: unknown, column: string, rowIndex: number) => {
@@ -120,8 +121,24 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
 
   // 加载数据文件
   const loadDataFile = async () => {
+    const requestId = ++loadRequestIdRef.current;
+
+    if (dataProviderRef.current) {
+      dataProviderRef.current.dispose?.();
+      dataProviderRef.current = null;
+    }
+
     setLoading(true);
     setError('');
+    setData([]);
+    setColumns([]);
+    setLoadedRows(0);
+    setTotalRows(0);
+    setSorting([]);
+    setColumnFilters([]);
+    setGlobalFilter('');
+    setSheetNames([]);
+    setActiveSheet(0);
 
     try {
       // 创建数据提供器
@@ -130,6 +147,10 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
 
       // 初始化并获取元数据
       const meta = await provider.loadMetadata();
+      if (loadRequestIdRef.current !== requestId) {
+        provider.dispose?.();
+        return;
+      }
       setTotalRows(meta.numRows);
 
       // 设置工作表信息（如果适用）
@@ -152,23 +173,27 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
       }
 
       // 加载初始数据
-      await loadInitialData(provider, Math.min(MAX_INITIAL_ROWS, meta.numRows));
+      await loadInitialData(provider, Math.min(MAX_INITIAL_ROWS, meta.numRows), requestId);
     } catch (err) {
+      if (loadRequestIdRef.current !== requestId) return;
       console.error('Failed to load data file:', err);
       setError(
         `${t('error.failedToLoadDataFile')}: ${err instanceof Error ? err.message : t('error.unknown')}`
       );
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
   };
 
   // 加载初始数据
-  const loadInitialData = async (provider: DataProvider, rowCount: number) => {
+  const loadInitialData = async (provider: DataProvider, rowCount: number, requestId: number) => {
     try {
-      const result = await provider.loadData(0, rowCount, activeSheet);
+      const result = await provider.loadData(0, rowCount, 0);
+      if (loadRequestIdRef.current !== requestId) return;
       setData(result);
-      setLoadedRows(rowCount);
+      setLoadedRows(result.length);
     } catch (err) {
       console.error('Failed to load initial data:', err);
       throw err;
@@ -179,17 +204,25 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
   const loadMoreData = async () => {
     if (!dataProviderRef.current || loadingMore || loadedRows >= totalRows) return;
 
+    const requestId = loadRequestIdRef.current;
     setLoadingMore(true);
     try {
       const nextChunkSize = Math.min(CHUNK_SIZE, totalRows - loadedRows);
       const result = await dataProviderRef.current.loadData(loadedRows, nextChunkSize, activeSheet);
+      if (loadRequestIdRef.current !== requestId) return;
 
-      setData(prev => [...prev, ...result]);
-      setLoadedRows(prev => prev + nextChunkSize);
+      if (result.length === 0) {
+        setLoadedRows(totalRows);
+      } else {
+        setData(prev => [...prev, ...result]);
+        setLoadedRows(prev => prev + result.length);
+      }
     } catch (err) {
       console.error('Failed to load more data:', err);
     } finally {
-      setLoadingMore(false);
+      if (loadRequestIdRef.current === requestId) {
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -264,7 +297,7 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
   const tableColumns = useMemo(() => {
     const columnHelper = createColumnHelper<Record<string, unknown>>();
     return columns.map(col => {
-      return columnHelper.accessor(col.accessorKey as keyof Record<string, unknown>, {
+      return columnHelper.accessor(row => row[col.accessorKey], {
         id: col.id,
         header: () => (
           <div className="flex items-center space-x-1 w-full">
@@ -336,7 +369,14 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
   // 初始化
   useEffect(() => {
     loadDataFile();
-  }, [filePath, fileType]);
+    return () => {
+      loadRequestIdRef.current += 1;
+      if (dataProviderRef.current) {
+        dataProviderRef.current.dispose?.();
+        dataProviderRef.current = null;
+      }
+    };
+  }, [filePath, fileType, previewContent]);
 
   if (loading) {
     return <LoadingDisplay message={t('data.table.loading', { fileName })} icon={Database} />;

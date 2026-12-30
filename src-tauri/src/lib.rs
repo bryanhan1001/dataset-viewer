@@ -124,6 +124,8 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         // ORC文件处理命令
         orc_get_metadata,
         orc_get_data,
+        orc_get_metadata_from_bytes,
+        orc_get_data_from_bytes,
         // 窗口主题设置命令
         system_set_theme
     ])
