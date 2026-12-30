@@ -1,10 +1,11 @@
 import { common } from './common';
 import { connection } from './connection';
+import { download } from './download';
+import { errors } from './errors';
 import { fileBrowser } from './fileBrowser';
 import { fileViewer } from './fileViewer';
-import { errors } from './errors';
+import { pluginManager } from './pluginManager';
 import { settings } from './settings';
-import { download } from './download';
 
 export const en = {
   ...common,
@@ -14,4 +15,5 @@ export const en = {
   ...errors,
   ...settings,
   ...download,
+  ...pluginManager,
 };

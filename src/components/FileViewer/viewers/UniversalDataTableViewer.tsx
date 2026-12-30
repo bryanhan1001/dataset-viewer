@@ -1,28 +1,68 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getFilteredRowModel,
+  type ColumnFiltersState,
   createColumnHelper,
   flexRender,
-  SortingState,
-  ColumnFiltersState,
-  VisibilityState,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getSortedRowModel,
+  type SortingState,
+  useReactTable,
+  type VisibilityState,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ChevronUp, ChevronDown, Database, ArrowUpDown, Loader2 } from 'lucide-react';
-import { LoadingDisplay, ErrorDisplay } from '../../common';
-import type { DataProvider, DataMetadata } from '../data-providers';
+import { ArrowUpDown, ChevronDown, ChevronUp, Database, Loader2 } from 'lucide-react';
+import type { FC, ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { StorageClient } from '../../../services/storage/StorageClient';
+import { ErrorDisplay, LoadingDisplay } from '../../common';
+import { UnifiedContentModal } from '../common';
+import type { DataMetadata, DataProvider } from '../data-providers';
 import {
-  ParquetDataProvider,
-  XlsxDataProvider,
   CsvDataProvider,
   OrcDataProvider,
+  ParquetDataProvider,
+  XlsxDataProvider,
 } from '../data-providers';
-import { DataTableControls, DataTableColumnPanel, DataTableCell } from '../table-components';
-import { UnifiedContentModal } from '../common';
+import { DataTableCell, DataTableColumnPanel, DataTableControls } from '../table-components';
+
+/**
+ * 安全的JSON序列化函数，处理BigInt等特殊类型
+ */
+function safeStringify(value: any): string {
+  try {
+    return JSON.stringify(
+      value,
+      (_key, val) => {
+        // 处理BigInt类型
+        if (typeof val === 'bigint') {
+          return val.toString() + 'n'; // 添加'n'后缀表示这是BigInt
+        }
+        // 处理Symbol类型
+        if (typeof val === 'symbol') {
+          return val.toString();
+        }
+        // 处理Function类型
+        if (typeof val === 'function') {
+          return '[Function]';
+        }
+        // 处理undefined
+        if (val === undefined) {
+          return '[undefined]';
+        }
+        return val;
+      },
+      2
+    );
+  } catch (error) {
+    // 如果序列化失败，返回toString()结果
+    try {
+      return String(value);
+    } catch (stringError) {
+      return '[Object]';
+    }
+  }
+}
 
 interface DataColumn {
   id: string;
@@ -38,40 +78,46 @@ interface UniversalDataTableViewerProps {
   fileType: 'parquet' | 'xlsx' | 'csv' | 'ods' | 'orc';
   onMetadataLoaded?: (metadata: DataMetadata) => void;
   previewContent?: Uint8Array;
+  storageClient?: StorageClient;
 }
 
-const MAX_INITIAL_ROWS = 1000;
-const CHUNK_SIZE = 500;
+const MAX_INITIAL_ROWS = 100; // 减少初始加载数量，提升响应速度
+const CHUNK_SIZE = 200; // 减少每次加载的块大小
 
 // Provider 工厂函数
 function createProvider(
   filePath: string,
   fileSize: number,
   fileType: 'parquet' | 'xlsx' | 'csv' | 'ods' | 'orc',
-  previewContent?: Uint8Array
+  previewContent?: Uint8Array,
+  storageClient?: StorageClient
 ): DataProvider {
+  // 构建协议 URL
+  const protocolUrl = storageClient ? storageClient.toProtocolUrl(filePath) : filePath;
+
   switch (fileType) {
     case 'parquet':
-      return new ParquetDataProvider(filePath, fileSize);
+      return new ParquetDataProvider(protocolUrl, fileSize);
     case 'xlsx':
     case 'ods':
-      return new XlsxDataProvider(filePath, fileSize, previewContent);
+      return new XlsxDataProvider(protocolUrl, fileSize, previewContent);
     case 'csv':
-      return new CsvDataProvider(filePath, fileSize);
+      return new CsvDataProvider(protocolUrl, fileSize);
     case 'orc':
-      return new OrcDataProvider(filePath, fileSize, previewContent);
+      return new OrcDataProvider(protocolUrl, fileSize, previewContent);
     default:
       throw new Error(`Unsupported file type: ${fileType}`);
   }
 }
 
-export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> = ({
+export const UniversalDataTableViewer: FC<UniversalDataTableViewerProps> = ({
   filePath,
   fileName,
   fileSize,
   fileType,
   onMetadataLoaded,
   previewContent,
+  storageClient,
 }) => {
   const { t } = useTranslation();
 
@@ -83,6 +129,7 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadedRows, setLoadedRows] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
+  const [initialLoading, setInitialLoading] = useState(false); // 新增：初始数据加载状态
 
   // Sheet state (for XLSX/ODS)
   const [activeSheet, setActiveSheet] = useState(0);
@@ -100,7 +147,7 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
   const [modalContentData, setModalContentData] = useState<{
     content: string;
     title: string;
-    description?: React.ReactNode;
+    description?: ReactNode;
   } | null>(null);
 
   // Refs
@@ -110,7 +157,7 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
 
   // 打开内容详情弹窗
   const openContentModal = (value: unknown, column: string, rowIndex: number) => {
-    const content = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    const content = typeof value === 'string' ? value : safeStringify(value);
     setModalContentData({
       content,
       title: t('data.table.cell.details'),
@@ -139,10 +186,11 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
     setGlobalFilter('');
     setSheetNames([]);
     setActiveSheet(0);
+    setInitialLoading(false);
 
     try {
       // 创建数据提供器
-      const provider = createProvider(filePath, fileSize, fileType, previewContent);
+      const provider = createProvider(filePath, fileSize, fileType, previewContent, storageClient);
       dataProviderRef.current = provider;
 
       // 初始化并获取元数据
@@ -172,35 +220,76 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
         onMetadataLoaded(meta);
       }
 
-      // 加载初始数据
-      await loadInitialData(provider, Math.min(MAX_INITIAL_ROWS, meta.numRows), requestId);
+      // 先清空loading状态和数据，立即显示表格结构
+      setLoading(false);
+      setData([]);
+      setLoadedRows(0);
+
+      // 让UI有时间渲染表格结构，然后开始渐进式加载数据
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (loadRequestIdRef.current !== requestId) {
+        return;
+      }
+
+      // 然后开始渐进式加载数据
+      const initialRowCount = Math.min(MAX_INITIAL_ROWS, meta.numRows);
+      await loadInitialDataProgressive(provider, initialRowCount, requestId);
     } catch (err) {
       if (loadRequestIdRef.current !== requestId) return;
       console.error('Failed to load data file:', err);
       setError(
         `${t('error.failedToLoadDataFile')}: ${err instanceof Error ? err.message : t('error.unknown')}`
       );
+      setLoading(false);
+    }
+  };
+
+  // 渐进式加载初始数据
+  const loadInitialDataProgressive = async (
+    provider: DataProvider,
+    totalRowsToLoad: number,
+    requestId: number
+  ) => {
+    try {
+      setInitialLoading(true);
+      const chunkSize = Math.min(50, totalRowsToLoad); // 每次加载50行
+      let loadedCount = 0;
+      let accumulatedData: Record<string, unknown>[] = [];
+
+      while (loadedCount < totalRowsToLoad) {
+        if (loadRequestIdRef.current !== requestId) return;
+        const remainingRows = totalRowsToLoad - loadedCount;
+        const currentChunkSize = Math.min(chunkSize, remainingRows);
+
+        // 加载当前块
+        const chunk = await provider.loadData(loadedCount, currentChunkSize, 0);
+        if (loadRequestIdRef.current !== requestId) return;
+        if (chunk.length === 0) break;
+
+        accumulatedData = [...accumulatedData, ...chunk];
+        loadedCount += chunk.length;
+
+        // 立即更新UI显示当前已加载的数据
+        setData([...accumulatedData]);
+        setLoadedRows(loadedCount);
+
+        // 如果不是最后一块，添加小的延迟让UI有时间更新
+        if (loadedCount < totalRowsToLoad) {
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      }
+    } catch (err) {
+      if (loadRequestIdRef.current !== requestId) return;
+      console.error('Failed to load initial data progressively:', err);
+      throw err;
     } finally {
       if (loadRequestIdRef.current === requestId) {
-        setLoading(false);
+        setInitialLoading(false);
       }
     }
   };
 
-  // 加载初始数据
-  const loadInitialData = async (provider: DataProvider, rowCount: number, requestId: number) => {
-    try {
-      const result = await provider.loadData(0, rowCount, 0);
-      if (loadRequestIdRef.current !== requestId) return;
-      setData(result);
-      setLoadedRows(result.length);
-    } catch (err) {
-      console.error('Failed to load initial data:', err);
-      throw err;
-    }
-  };
-
-  // 加载更多数据
+  // 加载更多数据（优化版本）
   const loadMoreData = async () => {
     if (!dataProviderRef.current || loadingMore || loadedRows >= totalRows) return;
 
@@ -376,7 +465,7 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
         dataProviderRef.current = null;
       }
     };
-  }, [filePath, fileType, previewContent]);
+  }, [filePath, fileType, previewContent, storageClient]);
 
   if (loading) {
     return <LoadingDisplay message={t('data.table.loading', { fileName })} icon={Database} />;
@@ -498,25 +587,20 @@ export const UniversalDataTableViewer: React.FC<UniversalDataTableViewerProps> =
             })}
           </div>
 
-          {/* Loading More Indicator */}
-          {loadingMore && (
+          {/* Loading More or Initial Loading Indicator */}
+          {(loadingMore || initialLoading) && (
             <div className="flex justify-center py-4 border-t border-gray-200 dark:border-gray-700">
               <div className="flex items-center space-x-2 text-gray-600 dark:text-gray-400">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{t('data.table.loading.more')}</span>
+                <span>
+                  {initialLoading
+                    ? t('data.table.loading.initial', {
+                        loaded: loadedRows,
+                        total: Math.min(MAX_INITIAL_ROWS, totalRows),
+                      })
+                    : t('data.table.loading.more')}
+                </span>
               </div>
-            </div>
-          )}
-
-          {/* Load More Button */}
-          {!loadingMore && loadedRows < totalRows && (
-            <div className="flex justify-center py-4 border-t border-gray-200 dark:border-gray-700">
-              <button
-                onClick={loadMoreData}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
-              >
-                {t('data.table.load.more', { count: totalRows - loadedRows })}
-              </button>
             </div>
           )}
         </div>

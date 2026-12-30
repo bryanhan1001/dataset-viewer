@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { SearchResult, FullFileSearchResult } from '../../../types';
+import type { RefObject } from 'react';
+import { useStorageStore } from '../../../stores/storageStore';
+import type { FullFileSearchResult, SearchResult } from '../../../types';
 
 interface VirtualizedTextViewerRef {
   scrollToLine: (lineNumber: number, column?: number) => void;
@@ -18,7 +20,7 @@ interface UseFileSearchProps {
   totalSize: number;
   currentFilePosition: number;
   loadedContentSize: number;
-  textViewerRef: React.RefObject<VirtualizedTextViewerRef>;
+  textViewerRef: RefObject<VirtualizedTextViewerRef | null>;
   performFullFileSearch: (term: string) => Promise<FullFileSearchResult[]>;
   setSearchLoading: (loading: boolean) => void;
   setFullFileSearchLoading: (loading: boolean) => void;
@@ -62,6 +64,9 @@ export const useFileSearch = ({
   setLoading,
   setError,
 }: UseFileSearchProps) => {
+  // 获取存储服务
+  const { getFileContent } = useStorageStore();
+
   // 防止重复搜索和导航期间搜索的引用
   const lastSearchTermRef = useRef<string>('');
   const lastSearchModeRef = useRef<boolean>(false);
@@ -202,12 +207,10 @@ export const useFileSearch = ({
         const newTargetPosition = Math.max(0, targetPosition - chunkSize / 2);
         const endPosition = Math.min(newTargetPosition + chunkSize * 2, totalSize);
 
-        const { StorageServiceManager } = await import('../../../services/storage');
-        const newContent = await StorageServiceManager.getFileContent(
-          filePath,
-          newTargetPosition,
-          endPosition - newTargetPosition
-        );
+        const newContent = await getFileContent(filePath, {
+          start: newTargetPosition,
+          length: endPosition - newTargetPosition,
+        });
 
         setContent(newContent.content);
         setCurrentFilePosition(newTargetPosition);

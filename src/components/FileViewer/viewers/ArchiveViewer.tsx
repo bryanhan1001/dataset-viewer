@@ -1,34 +1,34 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Archive, Copy, Folder, Download, Loader2 } from 'lucide-react';
-import { ArchiveEntry, ArchiveInfo, FilePreview } from '../../../types';
+import { Archive, Copy, Download, Folder, Loader2 } from 'lucide-react';
+import type { FC } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CompressionService } from '../../../services/compression';
-import { StorageServiceManager } from '../../../services/storage/StorageManager';
+import type { StorageClient } from '../../../services/storage/types';
+import { useStorageStore } from '../../../stores/storageStore';
+import type { ArchiveEntry, ArchiveInfo, FilePreview } from '../../../types';
 import { copyToClipboard, showCopyToast, showToast } from '../../../utils/clipboard';
 import {
   getFileType,
-  isMediaFile,
   isDataFile,
+  isMediaFile,
+  isPointCloudFile,
   isSpreadsheetFile,
   isTextLikeFile,
-  isPointCloudFile,
 } from '../../../utils/fileTypes';
-import { formatFileSize, formatModifiedTime } from '../../../utils/fileUtils';
-import { safeParseInt } from '../../../utils/typeUtils';
-import { configManager } from '../../../config';
-
-import { ArchiveFileBrowser } from '../../FileBrowser/ArchiveFileBrowser';
-import { VirtualizedTextViewer } from './VirtualizedTextViewer';
-import { MediaViewer } from './MediaViewer';
-import { UniversalDataTableViewer } from './UniversalDataTableViewer';
-import { PointCloudViewer } from './PointCloudViewer';
+import { formatModifiedTime } from '../../../utils/fileUtils';
+import { formatFileSize, safeParseInt } from '../../../utils/typeUtils';
 import {
-  LoadingDisplay,
   ErrorDisplay,
+  LoadingDisplay,
   StatusDisplay,
   UnsupportedFormatDisplay,
 } from '../../common';
+import { ArchiveFileBrowser } from '../../FileBrowser/ArchiveFileBrowser';
 import { ManualLoadButton } from '../common';
-import { useTranslation } from 'react-i18next';
+import { MediaViewer } from './MediaViewer';
+import { PointCloudViewer } from './PointCloudViewer';
+import { UniversalDataTableViewer } from './UniversalDataTableViewer';
+import { VirtualizedTextViewer } from './VirtualizedTextViewer';
 
 // 错误信息翻译辅助函数
 const translateError = (error: string, t: (key: string) => string): string => {
@@ -60,14 +60,15 @@ const extractErrorMessage = (
 interface ArchiveViewerProps {
   url: string;
   filename: string;
-  // 新增：可选的存储客户端，用于本地文件处理
-  storageClient?: any;
+  // 存储客户端，包含档案处理方法
+  storageClient?: StorageClient;
 }
 
 // 移除不再需要的LoadMoreProgress接口
 
-export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, storageClient }) => {
+export const ArchiveViewer: FC<ArchiveViewerProps> = ({ url, filename, storageClient }) => {
   const { t } = useTranslation();
+  const { isConnected, getCurrentClient } = useStorageStore();
   const [archiveInfo, setArchiveInfo] = useState<ArchiveInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +119,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
       let info: ArchiveInfo;
 
       // 检查是否有存储客户端，如果有则优先使用存储客户端接口
-      if (storageClient && storageClient.analyzeArchive) {
+      if (storageClient?.analyzeArchive) {
         // 使用存储客户端的统一接口
         const maxSize = 1024 * 1024; // 1MB
         info = await storageClient.analyzeArchive(url, filename, maxSize);
@@ -152,7 +153,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
 
       let detailedInfo: ArchiveInfo;
 
-      if (storageClient && storageClient.analyzeArchive) {
+      if (storageClient?.analyzeArchive) {
         // 使用存储客户端的统一接口，不限制大小以获取详细信息
         detailedInfo = await storageClient.analyzeArchive(url, filename);
       } else {
@@ -251,18 +252,11 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
 
         // 小媒体文件和数据文件自动加载完整内容
         const loadSize = fileSize;
-        let preview: FilePreview;
-
-        if (storageClient && storageClient.getArchiveFilePreview) {
-          preview = await storageClient.getArchiveFilePreview(url, filename, entry.path, loadSize);
-        } else {
-          preview = await CompressionService.extractFilePreview(
-            url,
-            filename,
-            entry.path,
-            loadSize
-          );
-        }
+        const preview = await CompressionService.extractFilePreviewViaProtocol(
+          url,
+          entry.path,
+          loadSize
+        );
 
         setFilePreview(preview);
         setFileLoadState(prev => ({ ...prev, manualLoadRequested: true })); // 标记为已加载
@@ -277,21 +271,11 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
 
       let preview: FilePreview;
 
-      if (storageClient && storageClient.getArchiveFilePreview) {
-        preview = await storageClient.getArchiveFilePreview(
-          url,
-          filename,
-          entry.path,
-          initialLoadSize
-        );
-      } else {
-        preview = await CompressionService.extractFilePreview(
-          url,
-          filename,
-          entry.path,
-          initialLoadSize
-        );
-      }
+      preview = await CompressionService.extractFilePreviewViaProtocol(
+        url,
+        entry.path,
+        initialLoadSize
+      );
 
       setFilePreview(preview);
 
@@ -345,115 +329,36 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
 
       setFileLoadState(prev => ({ ...prev, loadingMore: true }));
       try {
-        const config = configManager.getConfig();
         const nextPosition = fileLoadState.currentFilePosition + fileLoadState.loadedContentSize;
         if (nextPosition >= fileLoadState.totalSize) {
           setFileLoadState(prev => ({ ...prev, loadingMore: false }));
           return;
         }
 
-        const remainingSize = fileLoadState.totalSize - nextPosition;
-        const chunkSize = Math.min(config.streaming.chunkSize, remainingSize);
-
-        let additionalPreview: FilePreview;
-        if (
-          storageClient &&
-          storageClient.getArchiveFilePreview &&
-          typeof storageClient.getArchiveFilePreview === 'function'
-        ) {
-          // 检查storageClient是否支持偏移量参数
-          try {
-            additionalPreview = await storageClient.getArchiveFilePreview(
-              url,
-              filename,
-              entry.path,
-              chunkSize,
-              nextPosition
-            );
-          } catch (offsetError) {
-            // 如果不支持偏移量，回退到加载完整文件
-            console.warn('StorageClient does not support offset, loading full file:', offsetError);
-            const fullPreview = await storageClient.getArchiveFilePreview(
-              url,
-              filename,
-              entry.path,
-              fileLoadState.totalSize
-            );
-            if (
-              fullPreview.content &&
-              fullPreview.content.length > fileLoadState.loadedContentSize
-            ) {
-              const remainingContent = fullPreview.content.slice(fileLoadState.loadedContentSize);
-              const additionalText = new TextDecoder('utf-8', { fatal: false }).decode(
-                remainingContent
-              );
-              setFileContent(prev => prev + additionalText);
-              setFilePreview(fullPreview); // 更新filePreview状态，包括is_truncated
-              setFileLoadState(prev => ({
-                ...prev,
-                loadedContentSize: fullPreview.content!.length,
-                loadedChunks: prev.loadedChunks + 1,
-                loadingMore: false,
-              }));
-            } else {
-              setFileLoadState(prev => ({ ...prev, loadingMore: false }));
-            }
-            return;
-          }
-        } else {
-          // CompressionService 目前不支持偏移量，需要加载完整文件
-          console.warn('CompressionService does not support offset loading, loading full file');
-          const fullPreview = await CompressionService.extractFilePreview(
-            url,
-            filename,
-            entry.path,
-            fileLoadState.totalSize
-          );
-          if (fullPreview.content && fullPreview.content.length > fileLoadState.loadedContentSize) {
-            const remainingContent = fullPreview.content.slice(fileLoadState.loadedContentSize);
-            const additionalText = new TextDecoder('utf-8', { fatal: false }).decode(
-              remainingContent
-            );
-            setFileContent(prev => prev + additionalText);
-            setFilePreview(fullPreview); // 更新filePreview状态，包括is_truncated
-            setFileLoadState(prev => ({
-              ...prev,
-              loadedContentSize: fullPreview.content!.length,
-              loadedChunks: prev.loadedChunks + 1,
-              loadingMore: false,
-            }));
-          } else {
-            setFileLoadState(prev => ({ ...prev, loadingMore: false }));
-          }
-          return;
-        }
-
-        if (additionalPreview.content) {
+        // 使用新的协议URL方法进行加载
+        console.warn('New protocol method does not support offset loading yet, loading full file');
+        const fullPreview = await CompressionService.extractFilePreviewViaProtocol(
+          url,
+          entry.path,
+          fileLoadState.totalSize
+        );
+        if (fullPreview.content && fullPreview.content.length > fileLoadState.loadedContentSize) {
+          const remainingContent = fullPreview.content.slice(fileLoadState.loadedContentSize);
           const additionalText = new TextDecoder('utf-8', { fatal: false }).decode(
-            additionalPreview.content
+            remainingContent
           );
           setFileContent(prev => prev + additionalText);
-
-          // 更新filePreview状态，特别是is_truncated状态
-          setFilePreview(prev =>
-            prev
-              ? {
-                  ...prev,
-                  content: prev.content
-                    ? new Uint8Array([...prev.content, ...additionalPreview.content!])
-                    : additionalPreview.content!,
-                  is_truncated: additionalPreview.is_truncated,
-                  preview_size: (prev.preview_size || 0) + additionalPreview.content!.length,
-                }
-              : additionalPreview
-          );
-
+          setFilePreview(fullPreview); // 更新filePreview状态，包括is_truncated
           setFileLoadState(prev => ({
             ...prev,
-            loadedContentSize: prev.loadedContentSize + additionalPreview.content!.length,
+            loadedContentSize: fullPreview.content!.length,
             loadedChunks: prev.loadedChunks + 1,
+            loadingMore: false,
           }));
+        } else {
+          setFileLoadState(prev => ({ ...prev, loadingMore: false }));
         }
+        return;
       } catch (err) {
         console.error('Failed to load more content:', err);
         setPreviewError(t('error.load.more'));
@@ -512,22 +417,11 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
 
       setFileLoadState(prev => ({ ...prev, manualLoading: true }));
       try {
-        let fullPreview: FilePreview;
-        if (storageClient && storageClient.getArchiveFilePreview) {
-          fullPreview = await storageClient.getArchiveFilePreview(
-            url,
-            filename,
-            entry.path,
-            safeParseInt(entry.size) || undefined // 加载完整文件
-          );
-        } else {
-          fullPreview = await CompressionService.extractFilePreview(
-            url,
-            filename,
-            entry.path,
-            safeParseInt(entry.size) || undefined // 加载完整文件
-          );
-        }
+        const fullPreview = await CompressionService.extractFilePreviewViaProtocol(
+          url,
+          entry.path,
+          safeParseInt(entry.size) || undefined // 加载完整文件
+        );
 
         setFilePreview(fullPreview);
         setFileLoadState(prev => ({ ...prev, manualLoadRequested: true }));
@@ -561,22 +455,11 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
 
       setFileLoadState(prev => ({ ...prev, manualLoading: true }));
       try {
-        let fullPreview: FilePreview;
-        if (storageClient && storageClient.getArchiveFilePreview) {
-          fullPreview = await storageClient.getArchiveFilePreview(
-            url,
-            filename,
-            entry.path,
-            safeParseInt(entry.size) || undefined // 加载完整文件
-          );
-        } else {
-          fullPreview = await CompressionService.extractFilePreview(
-            url,
-            filename,
-            entry.path,
-            safeParseInt(entry.size) || undefined // 加载完整文件
-          );
-        }
+        const fullPreview = await CompressionService.extractFilePreviewViaProtocol(
+          url,
+          entry.path,
+          safeParseInt(entry.size) || undefined // 加载完整文件
+        );
 
         setFilePreview(fullPreview);
         setFileLoadState(prev => ({ ...prev, manualLoadRequested: true }));
@@ -627,13 +510,23 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ url, filename, sto
       const entryFilename = entry.path.split('/').pop() || entry.path;
       console.log('Downloading archive entry:', entryFilename);
 
-      // 不传 savePath，让后端自动使用默认下载路径
-      await StorageServiceManager.downloadArchiveFileWithProgress(
-        url,
-        filename,
-        entry.path,
-        entryFilename
-      );
+      // 检查连接状态
+      if (!isConnected()) {
+        throw new Error('No storage client connected');
+      }
+
+      // 获取当前客户端
+      const client = getCurrentClient();
+
+      // 构造压缩文件内文件的路径
+      const fullPath = `${url}#${entry.path}`;
+
+      // 检查客户端是否支持下载文件进度功能
+      if (client.downloadFileWithProgress) {
+        await client.downloadFileWithProgress(fullPath, entryFilename);
+      } else {
+        throw new Error('Archive file progress download not supported for this storage type');
+      }
     } catch (err) {
       console.error('Failed to download file:', err);
       // 如果是用户取消操作，不显示错误弹窗

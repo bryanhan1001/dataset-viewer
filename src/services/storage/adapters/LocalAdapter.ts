@@ -1,5 +1,5 @@
-import { StorageAdapter } from '../StorageClient';
-import { ConnectionConfig } from '../types';
+import type { StorageAdapter } from '../StorageClient';
+import type { ConnectionConfig } from '../types';
 
 /**
  * 本地文件系统存储适配器
@@ -29,23 +29,37 @@ export const localStorageAdapter: StorageAdapter = {
       throw new Error('Local storage not connected');
     }
 
-    const cleanPath = path.replace(/^\/+/, '');
     let rootPath = connection.rootPath;
 
     // 标准化根路径：移除末尾斜杠
     rootPath = rootPath.replace(/\/+$/, '');
 
-    // 构建完整路径
-    let fullPath;
-    if (cleanPath) {
-      fullPath = `${rootPath}/${cleanPath}`;
-    } else {
-      fullPath = rootPath;
+    // 如果是空路径，返回根路径
+    if (!path || path === '' || path === '/') {
+      return `local://${rootPath}`;
     }
 
-    // 清理多余的斜杠并构建 file URL
-    const normalizedPath = fullPath.replace(/\/+/g, '/');
-    return `file:///${normalizedPath}`;
+    let finalPath: string;
+
+    // 如果已经是绝对路径（Linux/macOS、Windows 盘符、UNC）、或 ~ 开头，直接使用
+    const isWindowsAbs = /^[a-zA-Z]:[\\/]/.test(path) || path.startsWith('\\\\');
+    if (path.startsWith('/') || path.startsWith('~') || isWindowsAbs) {
+      finalPath = path.replace(/\\/g, '/');
+    } else {
+      // 对于相对路径，与根路径拼接
+      const cleanPath = path.replace(/^\/+/, '');
+      const fullPath = `${rootPath}/${cleanPath}`;
+      // 清理多余的斜杠
+      finalPath = fullPath.replace(/\/+/g, '/');
+    }
+
+    // 如果是绝对路径(以 / 开头),移除开头的 / 以避免 local:/// 三斜杠
+    // 后端会自动补回 /
+    if (finalPath.startsWith('/')) {
+      finalPath = finalPath.substring(1);
+    }
+
+    return `local://${finalPath}`;
   },
 
   generateConnectionName: (config: ConnectionConfig) => {

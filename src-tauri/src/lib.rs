@@ -4,9 +4,11 @@ mod download; // 下载管理功能
 mod storage;
 mod utils; // 通用工具模块 // Tauri 命令模块 - 公开以便外部访问
 
+use commands::plugin_file_loader::handle_plugin_resource_request; // 导入插件资源处理函数
 use commands::*; // 导入所有命令
 use tauri::{Emitter, Listener};
 use tauri_specta::{collect_commands, Builder};
+use utils::protocol_handler::ProtocolHandler; // 导入协议处理工具
 
 // 前端状态管理 - 用于文件关联处理
 static FRONTEND_STATE: std::sync::Mutex<FrontendState> = std::sync::Mutex::new(FrontendState {
@@ -104,12 +106,9 @@ fn handle_frontend_ready(app: &tauri::AppHandle) {
 pub fn create_specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new().commands(collect_commands![
         // 统一存储接口命令
-        storage_get_file_content,
-        storage_get_file_info,
         storage_connect,
         storage_disconnect,
         storage_list,
-        storage_get_url,
         // 下载管理命令
         download_start,
         download_cancel,
@@ -120,12 +119,24 @@ pub fn create_specta_builder() -> Builder<tauri::Wry> {
         system_select_file,
         // 压缩包处理命令（统一接口）
         archive_get_file_info,
-        archive_get_file_content,
         // ORC文件处理命令
         orc_get_metadata,
         orc_get_data,
         orc_get_metadata_from_bytes,
         orc_get_data_from_bytes,
+        // 插件发现命令
+        plugin_discover,
+        // 插件文件加载命令
+        load_plugin_file,
+        plugin_check_file_exists,
+        // 插件管理命令
+        plugin_install,
+        plugin_uninstall,
+        plugin_toggle,
+        plugin_get_active,
+        // 插件版本管理命令
+        plugin_check_updates,
+        plugin_update,
         // 窗口主题设置命令
         system_set_theme
     ])
@@ -176,8 +187,36 @@ pub fn run() {
                     handle_file_open_request(&app.handle(), file_path.to_string());
                 }
             }
+
             Ok(())
         });
+
+    // 批量注册所有存储协议
+    let tauri_builder = ProtocolHandler::register_all_storage_protocols(tauri_builder);
+
+    let tauri_builder = tauri_builder.register_asynchronous_uri_scheme_protocol(
+        "plugin-resource",
+        move |_app, request, responder| {
+            let uri = request.uri().to_string();
+            println!("🌐 Received plugin-resource request: {}", uri);
+
+            tauri::async_runtime::spawn(async move {
+                match handle_plugin_resource_request(uri).await {
+                    Ok(content) => {
+                        responder.respond(content);
+                    }
+                    Err(e) => {
+                        println!("❌ Plugin resource error: {}", e);
+                        let error_response = tauri::http::Response::builder()
+                            .status(404)
+                            .body("Resource not found".as_bytes().to_vec())
+                            .unwrap();
+                        responder.respond(error_response);
+                    }
+                }
+            });
+        },
+    );
 
     tauri_builder
         .build(tauri::generate_context!())

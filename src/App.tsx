@@ -1,18 +1,20 @@
-import { useState, useEffect, useRef } from 'react';
 import { emit } from '@tauri-apps/api/event';
+import { useEffect, useRef, useState } from 'react';
 import { ConnectionPanel } from './components/ConnectionPanel';
+import ErrorBoundary from './components/common/ErrorBoundary';
+import DownloadProgress from './components/DownloadProgress';
 import { FileBrowser } from './components/FileBrowser';
 import { FileViewer } from './components/FileViewer';
-import DownloadProgress from './components/DownloadProgress';
 import { UpdateNotification, useUpdateNotification } from './components/UpdateNotification';
-import ErrorBoundary from './components/common/ErrorBoundary';
-import { StorageFile } from './types';
-import { StorageServiceManager } from './services/storage';
-import { navigationHistoryService } from './services/navigationHistory';
-import { fileAssociationService } from './services/fileAssociationService';
 import { useTheme } from './hooks/useTheme';
+import { fileAssociationService } from './services/fileAssociationService';
+import { navigationHistoryService } from './services/navigationHistory';
+import { pluginInitialization } from './services/plugin/pluginInitialization';
+import { useStorageStore } from './stores/storageStore';
+import type { StorageFile } from './types';
 import './i18n';
 import './App.css';
+import type { StorageClient } from './services/storage/types';
 
 type AppState = 'initializing' | 'connecting' | 'browsing' | 'viewing';
 
@@ -24,19 +26,25 @@ function App() {
   // 初始化主题系统
   useTheme();
 
+  // Storage store hooks
+  const { getCurrentClient, autoConnect, disconnect } = useStorageStore();
+
   // 更新通知功能
   const { showNotification, hideUpdateDialog } = useUpdateNotification();
 
   const [appState, setAppState] = useState<AppState>('initializing');
   const [selectedFile, setSelectedFile] = useState<StorageFile | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string>('');
-  const [selectedStorageClient, setSelectedStorageClient] = useState<any>(null);
+  const [selectedStorageClient, setSelectedStorageClient] = useState<StorageClient | undefined>(
+    undefined
+  );
   const [currentDirectory, setCurrentDirectory] = useState<string>('');
   const [hasAssociatedFiles, setHasAssociatedFiles] = useState(false);
   const [showDownloadProgress, setShowDownloadProgress] = useState(true);
   const [isReturningFromViewer, setIsReturningFromViewer] = useState(false);
   const [isFileAssociationMode, setIsFileAssociationMode] = useState(false);
   const [forceTextMode, setForceTextMode] = useState(false);
+  const [selectedPluginId, setSelectedPluginId] = useState<string | undefined>(undefined);
 
   // 用于跟踪文件关联是否已处理的 ref，必须在顶层声明
   const fileAssociationHandledRef = useRef(false);
@@ -53,14 +61,16 @@ function App() {
   const handleFileSelect = (
     file: StorageFile,
     path: string,
-    storageClient?: any,
+    storageClient?: StorageClient,
     files?: StorageFile[],
-    isForceTextMode?: boolean
+    isForceTextMode?: boolean,
+    pluginId?: string
   ) => {
     setSelectedFile(file);
     setSelectedFilePath(path);
     setSelectedStorageClient(storageClient); // 保存存储客户端引用
     setForceTextMode(!!isForceTextMode); // 设置强制文本模式
+    setSelectedPluginId(pluginId); // 保存选中的插件ID
 
     // 检查是否存在关联文件（如YOLO标注的txt文件）
     if (files && file.basename) {
@@ -77,6 +87,18 @@ function App() {
   };
 
   useEffect(() => {
+    // 初始化插件系统
+    const initializePlugins = async () => {
+      try {
+        await pluginInitialization.initialize();
+        console.log('Plugin system ready');
+      } catch (error) {
+        console.error('Failed to initialize plugin system:', error);
+      }
+    };
+
+    initializePlugins();
+
     // 如果是文件查看模式且URL中有文件参数，直接处理
     if (isFileViewerMode) {
       const filePathFromUrl = urlParams.get('file');
@@ -88,7 +110,7 @@ function App() {
             const result = await fileAssociationService.openFile(decodedFilePath);
 
             if (result.success && result.file) {
-              const currentStorageClient = StorageServiceManager.getCurrentClient();
+              const currentStorageClient = getCurrentClient();
               // 标记当前是文件关联模式
               setIsFileAssociationMode(true);
               handleFileSelect(result.file, result.fileName, currentStorageClient);
@@ -115,7 +137,7 @@ function App() {
             fileAssociationHandledRef.current = true;
             console.log('File association handled, taking over app state');
 
-            const currentStorageClient = StorageServiceManager.getCurrentClient();
+            const currentStorageClient = getCurrentClient();
             setCurrentDirectory('');
             setIsFileAssociationMode(true);
             setAppState('browsing');
@@ -154,7 +176,7 @@ function App() {
           return;
         }
 
-        const success = await StorageServiceManager.autoConnect();
+        const success = await autoConnect();
         if (success) {
           setAppState('browsing');
         } else {
@@ -192,7 +214,7 @@ function App() {
 
   const handleDisconnect = () => {
     // 断开存储连接
-    StorageServiceManager.disconnect();
+    disconnect();
 
     // 清理导航历史和缓存
     navigationHistoryService.clearHistory();
@@ -214,8 +236,9 @@ function App() {
     setAppState('browsing');
     setSelectedFile(null);
     setSelectedFilePath('');
-    setSelectedStorageClient(null);
+    setSelectedStorageClient(undefined);
     setForceTextMode(false); // 重置强制文本模式
+    setSelectedPluginId(undefined); // 重置选中的插件ID
 
     // 只有当是文件关联模式时，才需要刷新列表
     // 这是因为文件关联模式下，应用直接打开文件，FileBrowser可能没有正确的目录状态
@@ -275,6 +298,7 @@ function App() {
               onBack={handleBackToBrowser}
               hideBackButton={isFileViewerMode} // 如果是文件查看模式则隐藏返回按钮
               forceTextMode={forceTextMode}
+              pluginId={selectedPluginId}
             />
           </div>
         )}

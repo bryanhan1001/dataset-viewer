@@ -163,31 +163,8 @@ pub trait StorageClient: Send + Sync {
     /// 读取完整文件（用于小文件或完整下载）
     async fn read_full_file(&self, path: &str) -> Result<Vec<u8>, StorageError>;
 
-    /// 读取完整文件，支持进度回调和取消信号
-    async fn read_full_file_with_progress(
-        &self,
-        path: &str,
-        progress_callback: Option<ProgressCallback>,
-        cancel_rx: Option<&mut tokio::sync::broadcast::Receiver<()>>,
-    ) -> Result<Vec<u8>, StorageError> {
-        // 默认实现：忽略取消信号，调用不带进度的版本，并在完成后调用一次进度回调
-        let _ = cancel_rx; // 避免未使用警告
-        let result = self.read_full_file(path).await?;
-        if let Some(callback) = progress_callback {
-            let size = result.len() as u64;
-            callback(size, size);
-        }
-        Ok(result)
-    }
-
     /// 获取文件大小
     async fn get_file_size(&self, path: &str) -> Result<u64, StorageError>;
-
-    /// 获取下载 URL（对于需要签名的存储如 OSS）
-    fn get_download_url(&self, path: &str) -> Result<String, StorageError> {
-        // 默认实现：直接返回路径，适用于不需要签名的存储
-        Ok(path.to_string())
-    }
 
     /// 下载文件到指定路径，支持进度回调和取消
     /// 各个存储客户端应该实现高效的流式下载策略
@@ -199,9 +176,6 @@ pub trait StorageClient: Send + Sync {
         progress_callback: Option<ProgressCallback>,
         cancel_rx: Option<&mut tokio::sync::broadcast::Receiver<()>>,
     ) -> Result<(), StorageError>;
-
-    /// 获取协议名称
-    fn protocol(&self) -> &str;
 
     /// 验证配置是否有效
     #[allow(dead_code)] // API 保留方法

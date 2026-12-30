@@ -1,3 +1,5 @@
+import { pluginManager } from '../services/plugin/pluginManager';
+
 export type FileType =
   | 'text'
   | 'markdown'
@@ -143,7 +145,19 @@ const FILE_EXTENSIONS: Record<string, { type: FileType; mime: string }> = {
   br: { type: 'archive', mime: 'application/x-brotli' },
 };
 
-export const getFileType = (filename: string): FileType => {
+export const getFileType = (filename: string): FileType | string => {
+  // 首先检查插件是否支持此文件类型
+  try {
+    const plugin = pluginManager.findViewerForFile(filename);
+    if (plugin) {
+      const pluginFileType = plugin.getFileType();
+      return pluginFileType;
+    }
+  } catch (error) {
+    // 如果插件系统不可用，继续使用默认逻辑
+    console.log(`⚠️ Plugin system error for ${filename}:`, error);
+  }
+
   const ext = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
 
   const fileInfo = FILE_EXTENSIONS[ext];
@@ -217,4 +231,25 @@ export const isTextLikeFile = (filename: string): boolean => {
 
 export const isPointCloudFile = (filename: string): boolean => {
   return getFileType(filename) === 'pointcloud';
+};
+
+/**
+ * 获取指定文件类型的所有扩展名
+ */
+export const getExtensionsByType = (type: FileType): string[] => {
+  return Object.entries(FILE_EXTENSIONS)
+    .filter(([_, config]) => config.type === type)
+    .map(([ext]) => ext);
+};
+
+/**
+ * 获取媒体类型（图片、视频、音频、PDF）的所有扩展名
+ */
+export const getMediaExtensions = (): string[] => {
+  return [
+    ...getExtensionsByType('image'),
+    ...getExtensionsByType('video'),
+    ...getExtensionsByType('audio'),
+    ...getExtensionsByType('pdf'),
+  ];
 };

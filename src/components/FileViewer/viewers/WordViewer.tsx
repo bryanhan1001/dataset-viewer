@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
-import mammoth from 'mammoth';
-import { LoadingDisplay, ErrorDisplay, UnsupportedFormatDisplay } from '../../common/StatusDisplay';
-import { StorageServiceManager } from '../../../services/storage';
 import DOMPurify from 'dompurify';
+import mammoth from 'mammoth';
+import type { FC } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useStorageStore } from '../../../stores/storageStore';
+import { ErrorDisplay, LoadingDisplay, UnsupportedFormatDisplay } from '../../common/StatusDisplay';
 
 interface WordViewerProps {
   filePath: string;
@@ -33,7 +34,7 @@ const extractTextFromDocx = async (
 const extractTextFromRtf = (content: string, t: (key: string) => string): string => {
   try {
     // 移除 RTF 控制字符和格式代码
-    let text = content
+    const text = content
       .replace(/\{\\[^}]*\}/g, '') // 移除 RTF 控制组
       .replace(/\\[a-z]+\d*\s?/gi, '') // 移除 RTF 控制词
       .replace(/\{|\}/g, '') // 移除大括号
@@ -48,8 +49,9 @@ const extractTextFromRtf = (content: string, t: (key: string) => string): string
   }
 };
 
-export const WordViewer: React.FC<WordViewerProps> = ({ filePath, fileName, className = '' }) => {
+export const WordViewer: FC<WordViewerProps> = ({ filePath, fileName, className = '' }) => {
   const { t } = useTranslation();
+  const { downloadFile, getFileContent } = useStorageStore();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   const [htmlContent, setHtmlContent] = useState<string>('');
@@ -73,13 +75,14 @@ export const WordViewer: React.FC<WordViewerProps> = ({ filePath, fileName, clas
       try {
         if (isDocx) {
           // 对于 DOCX 文件，需要获取二进制数据
-          const arrayBuffer = await StorageServiceManager.getFileArrayBuffer(filePath);
+          const blob = await downloadFile(filePath);
+          const arrayBuffer = await blob.arrayBuffer();
           const result = await extractTextFromDocx(arrayBuffer);
           setHtmlContent(result.html);
           setTextContent(result.text);
         } else if (isRtf) {
           // 对于 RTF 文件，可以作为文本读取
-          const fileContent = await StorageServiceManager.getFileContent(filePath);
+          const fileContent = await getFileContent(filePath);
           const text = extractTextFromRtf(fileContent.content, t);
           setTextContent(text);
           setHtmlContent('');

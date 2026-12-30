@@ -1,9 +1,9 @@
-import React from 'react';
-import { useTranslation } from 'react-i18next';
 import { Globe } from 'lucide-react';
+import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { settingsStorage } from '../services/settingsStorage';
 
-export const LanguageSwitcher: React.FC = () => {
+export const LanguageSwitcher: FC = () => {
   const { i18n, t } = useTranslation();
 
   const toggleLanguage = () => {
@@ -20,9 +20,7 @@ export const LanguageSwitcher: React.FC = () => {
       title={t('language')}
     >
       <Globe className="w-4 h-4" />
-      <span className="hidden lg:inline">
-        {i18n.language === 'zh' ? t('language.english') : t('language.chinese')}
-      </span>
+      <span className="hidden lg:inline">{i18n.language === 'zh' ? 'English' : '中文'}</span>
     </button>
   );
 };

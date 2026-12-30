@@ -1,23 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import type { FC } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronUp, ChevronDown, Search, X } from 'lucide-react';
-import { StorageFile, ArchiveInfo } from '../../types';
-import { VirtualizedFileList } from './VirtualizedFileList';
+import type { ArchiveInfo, StorageFile } from '../../types';
+import { buildArchiveFileTree, getFilesAtPath } from '../../utils/archiveUtils';
+import { cleanPath } from '../../utils/pathUtils';
+import { compareFileSize } from '../../utils/typeUtils';
 import {
-  LoadingDisplay,
-  HiddenFilesDisplay,
-  NoSearchResultsDisplay,
+  BreadcrumbNavigation,
   EmptyDisplay,
   ErrorDisplay,
-  BreadcrumbNavigation,
+  HiddenFilesDisplay,
+  LoadingDisplay,
+  NoSearchResultsDisplay,
 } from '../common';
-import { cleanPath } from '../../utils/pathUtils';
-import { buildArchiveFileTree, getFilesAtPath } from '../../utils/archiveUtils';
-import { compareFileSize } from '../../utils/typeUtils';
+import { VirtualizedFileList } from './VirtualizedFileList';
 
 interface ArchiveFileBrowserProps {
   archiveInfo: ArchiveInfo;
-  onFileSelect: (entry: any, path: string, forceTextMode?: boolean) => void;
+  onFileSelect: (entry: any, path: string, forceTextMode?: boolean, pluginId?: string) => void;
   onBack: () => void;
   loading?: boolean;
   error?: string;
@@ -25,7 +26,7 @@ interface ArchiveFileBrowserProps {
   onShowHiddenChange?: (show: boolean) => void;
 }
 
-export const ArchiveFileBrowser: React.FC<ArchiveFileBrowserProps> = ({
+export const ArchiveFileBrowser: FC<ArchiveFileBrowserProps> = ({
   archiveInfo,
   onFileSelect,
   onBack,
@@ -107,6 +108,14 @@ export const ArchiveFileBrowser: React.FC<ArchiveFileBrowserProps> = ({
     const entry = archiveInfo.entries.find((e: any) => e.path === file.filename);
     if (entry) {
       onFileSelect(entry, file.filename, true);
+    }
+  };
+
+  const handleOpenWithPlugin = (file: StorageFile, pluginId: string) => {
+    // 找到对应的ArchiveEntry并使用指定插件打开
+    const entry = archiveInfo.entries.find((e: any) => e.path === file.filename);
+    if (entry) {
+      onFileSelect(entry, file.filename, false, pluginId);
     }
   };
 
@@ -274,6 +283,7 @@ export const ArchiveFileBrowser: React.FC<ArchiveFileBrowserProps> = ({
                   files={filteredAndSortedFiles}
                   onFileClick={handleItemClick}
                   onFileOpenAsText={handleOpenAsText}
+                  onFileOpenWithPlugin={handleOpenWithPlugin}
                   height={undefined} // 让组件自适应高度
                 />
               </div>

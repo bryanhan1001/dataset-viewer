@@ -3,6 +3,7 @@
 // 以及从内存字节（如压缩包内预览）直接解析 ORC 文件
 
 use crate::storage::{get_storage_manager, traits::StorageClient};
+use crate::utils::protocol_handler::ProtocolHandler;
 use arrow::array::{
     Array, BinaryArray, BinaryViewArray, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray,
     Float32Array, Float64Array, Int16Array, Int32Array, Int64Array, Int8Array, LargeBinaryArray,
@@ -747,16 +748,17 @@ async fn get_current_storage_client() -> Result<Arc<dyn StorageClient>, String> 
 #[specta::specta]
 pub async fn orc_get_metadata(url: String, _filename: String) -> Result<OrcMetadata, String> {
     let client = get_current_storage_client().await?;
+    let resolved_path = ProtocolHandler::extract_relative_path(&url, client.as_ref());
 
     let file_size = client
-        .get_file_size(&url)
+        .get_file_size(&resolved_path)
         .await
         .map_err(|e| format!("Failed to get ORC file size: {}", e))?;
     if file_size < 4 {
         return Err("Invalid ORC file: file size is too small".to_string());
     }
 
-    let reader = StorageAsyncChunkReader::new(client, url, Some(file_size));
+    let reader = StorageAsyncChunkReader::new(client, resolved_path, Some(file_size));
     let builder = ArrowReaderBuilder::try_new_async(reader)
         .await
         .map_err(|e| format!("Failed to read ORC metadata: {}", e))?;
@@ -776,8 +778,9 @@ pub async fn orc_get_data(
     let offset_num = parse_u64_param(&offset, "offset")?;
     let limit_num = parse_u64_param(&limit, "limit")?;
     let client = get_current_storage_client().await?;
+    let resolved_path = ProtocolHandler::extract_relative_path(&url, client.as_ref());
 
-    read_orc_data_with_client(client, url, offset_num, limit_num).await
+    read_orc_data_with_client(client, resolved_path, offset_num, limit_num).await
 }
 
 /// 从 base64 编码的内存字节解析 ORC 文件元数据（用于压缩包内预览）
@@ -976,10 +979,6 @@ mod tests {
             _cancel_rx: Option<&mut tokio::sync::broadcast::Receiver<()>>,
         ) -> Result<(), StorageError> {
             Err(StorageError::UnsupportedProtocol("mock".to_string()))
-        }
-
-        fn protocol(&self) -> &str {
-            "mock"
         }
 
         fn validate_config(&self, _config: &ConnectionConfig) -> Result<(), StorageError> {
@@ -1224,6 +1223,14 @@ mod tests {
 
         // Verify zero-length read short-circuits without calling StorageClient::read_file_range
         let client_zero = Arc::new(MockStorageClient::new(bytes.clone()));
+        assert_eq!(
+            ProtocolHandler::extract_relative_path("local:///tmp/sample.orc", client_zero.as_ref()),
+            "/tmp/sample.orc"
+        );
+        assert_eq!(
+            ProtocolHandler::extract_relative_path("test.orc", client_zero.as_ref()),
+            "test.orc"
+        );
         let mut reader_zero =
             StorageAsyncChunkReader::new(client_zero.clone(), "test.orc".to_string(), None);
         let empty = reader_zero.get_bytes(10, 0).await.unwrap();

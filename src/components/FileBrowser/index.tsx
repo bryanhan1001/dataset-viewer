@@ -1,43 +1,48 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Download,
   Eye,
   EyeOff,
-  ChevronUp,
-  ChevronDown,
+  Grid,
+  List,
+  Loader2,
+  Package,
   RefreshCw,
   Search,
-  X,
   Settings,
-  ArrowLeft,
-  Download,
-  Loader2,
+  X,
 } from 'lucide-react';
-import { StorageFile } from '../../types';
-import { commands } from '../../types/tauri-commands';
-import { compareFileSize } from '../../utils/typeUtils';
-import { StorageServiceManager } from '../../services/storage';
-import { ListOptions } from '../../services/storage/types';
-import { cleanPath } from '../../utils/pathUtils';
-import type { StorageClient as IStorageClient } from '../../services/storage/types';
+import type { FC } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { defaultPluginAssociationService } from '../../services/defaultPluginAssociationService';
+import { FolderDownloadService } from '../../services/folderDownloadService';
 import { navigationHistoryService } from '../../services/navigationHistory';
-import { LanguageSwitcher } from '../LanguageSwitcher';
-import { VirtualizedFileList } from './VirtualizedFileList';
-import { PerformanceIndicator } from './PerformanceIndicator';
-import { SettingsPanel } from './SettingsPanel';
-import { ConnectionSwitcher } from './ConnectionSwitcher';
+import type { StorageClient as IStorageClient, ListOptions } from '../../services/storage/types';
+import { useStorageStore } from '../../stores/storageStore';
+import type { StorageFile } from '../../types';
+import { commands } from '../../types/tauri-commands';
+import { copyToClipboard, showCopyToast, showErrorToast } from '../../utils/clipboard';
+import { cleanPath } from '../../utils/pathUtils';
+import { compareFileSize } from '../../utils/typeUtils';
 import {
-  LoadingDisplay,
-  HiddenFilesDisplay,
-  NoSearchResultsDisplay,
-  NoLocalResultsDisplay,
-  NoRemoteResultsDisplay,
+  BreadcrumbNavigation,
   EmptyDisplay,
   ErrorDisplay,
-  BreadcrumbNavigation,
+  HiddenFilesDisplay,
+  LoadingDisplay,
+  NoLocalResultsDisplay,
+  NoRemoteResultsDisplay,
+  NoSearchResultsDisplay,
 } from '../common';
-import { copyToClipboard, showCopyToast, showErrorToast } from '../../utils/clipboard';
-import { FolderDownloadService } from '../../services/folderDownloadService';
+import { PluginManager } from '../PluginManager';
+import { ConnectionSwitcher } from './ConnectionSwitcher';
+import { FileGridView } from './FileGridView';
+import { PerformanceIndicator } from './PerformanceIndicator';
+import { SettingsPanel } from './SettingsPanel';
+import { VirtualizedFileList } from './VirtualizedFileList';
 
 interface FileBrowserProps {
   onFileSelect: (
@@ -45,7 +50,8 @@ interface FileBrowserProps {
     path: string,
     storageClient?: IStorageClient,
     files?: StorageFile[],
-    forceTextMode?: boolean
+    forceTextMode?: boolean,
+    pluginId?: string
   ) => void;
   onDisconnect: () => void;
   initialPath?: string;
@@ -55,11 +61,10 @@ interface FileBrowserProps {
 }
 
 // 类型适配函数：将 null 转换为 undefined
-const nullToUndefined = function <T>(value: T | null): T | undefined {
-  return value === null ? undefined : value;
-};
+const nullToUndefined = <T,>(value: T | null): T | undefined =>
+  value === null ? undefined : value;
 
-export const FileBrowser: React.FC<FileBrowserProps> = ({
+export const FileBrowser: FC<FileBrowserProps> = ({
   onFileSelect,
   onDisconnect,
   initialPath = '',
@@ -68,17 +73,34 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   isVisible = true,
 }) => {
   const { t } = useTranslation();
+
+  // 使用 Zustand store
+  const { isConnected, getCurrentClient, currentConnection, listDirectory, getFileUrl } =
+    useStorageStore();
+
+  // 本地状态 - 逐步迁移到 store
   const [currentPath, setCurrentPath] = useState(initialPath);
   const [files, setFiles] = useState<StorageFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  // 从localStorage获取隐藏文件显示偏好
+
+  // UI 状态（这些保持本地）
   const [showHidden, setShowHidden] = useState(() => {
     try {
       const saved = localStorage.getItem('file-viewer-show-hidden');
       return saved ? JSON.parse(saved) : false;
     } catch {
       return false;
+    }
+  });
+
+  // 视图模式状态
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
+    try {
+      const saved = localStorage.getItem('file-browser-view-mode');
+      return saved === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
     }
   });
 
@@ -90,15 +112,24 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       // 忽略localStorage错误
     }
   }, [showHidden]);
+
+  // 保存视图模式偏好到localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('file-browser-view-mode', viewMode);
+    } catch {
+      // 忽略localStorage错误
+    }
+  }, [viewMode]);
+
   const [sortField, setSortField] = useState<'name' | 'size' | 'modified'>('name');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [loadingRequest, setLoadingRequest] = useState<string | null>(null); // 跟踪当前正在加载的路径
   const [isRefreshing, setIsRefreshing] = useState(false); // 专门跟踪刷新按钮状态
   const [failedPath, setFailedPath] = useState<string>(''); // 记录失败的路径
-  const [containerHeight, setContainerHeight] = useState(600); // 容器高度
-  const [tableHeaderHeight, setTableHeaderHeight] = useState(40); // 表头高度
   const [searchTerm, setSearchTerm] = useState(''); // 文件名搜索
   const [showSettings, setShowSettings] = useState(false); // 设置面板显示状态
+  const [showPluginManager, setShowPluginManager] = useState(false); // 插件管理器显示状态
   const [currentView, setCurrentView] = useState<'directory' | 'remote-search'>('directory'); // 当前显示的内容类型
   const [remoteSearchQuery, setRemoteSearchQuery] = useState(''); // 远程搜索查询词
   // OSS 分页状态
@@ -112,7 +143,6 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   const loadMoreThrottleRef = useRef<NodeJS.Timeout | null>(null);
 
   // 计算过滤后的文件数量
-
   const getFilteredFiles = () => {
     let filteredFiles = showHidden
       ? files
@@ -142,8 +172,8 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     }
 
     // 检查当前客户端是否使用服务端排序
-    const currentClient = StorageServiceManager.getCurrentClient();
-    const defaultSortOptions = currentClient.getDefaultSortOptions();
+    const currentClient = getCurrentClient();
+    const defaultSortOptions = currentClient?.getDefaultSortOptions?.();
 
     // 如果客户端指定了默认排序选项，则不应用前端排序，直接返回服务端排序的结果
     if (defaultSortOptions) {
@@ -179,7 +209,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     if (!query.trim()) return;
 
     try {
-      const client = StorageServiceManager.getCurrentClient();
+      const client = getCurrentClient();
       if (client.supportsSearch?.()) {
         // 检查是否应该允许远程搜索（HuggingFace在子目录时禁用）
         if (!shouldAllowRemoteSearch()) {
@@ -192,7 +222,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         setRemoteSearchQuery(query);
 
         const searchPath = `/search/${encodeURIComponent(query)}`;
-        const result = await StorageServiceManager.listDirectory(searchPath);
+        const result = await listDirectory(searchPath);
 
         setFiles(result.files);
         setHasMore(false); // Remote search typically doesn't have pagination
@@ -221,7 +251,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   // 检查当前存储是否支持全局搜索
   const supportsGlobalSearch = () => {
     try {
-      const client = StorageServiceManager.getCurrentClient();
+      const client = getCurrentClient();
       return client.supportsSearch?.() || false;
     } catch {
       return false;
@@ -229,14 +259,18 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   };
 
   // 检查是否应该允许远程搜索
-  // 对于 HuggingFace，只有在首页或组织根页面才允许远程搜索
+  // 只有 HuggingFace 连接支持远程搜索，且仅在首页或组织根页面允许
   const shouldAllowRemoteSearch = () => {
     try {
-      const connection = StorageServiceManager.getCurrentConnection();
+      const connection = currentConnection;
 
-      // 只有 HuggingFace 需要特殊处理
+      if (!connection) {
+        return false;
+      }
+
+      // 只有 HuggingFace 类型的连接支持远程搜索
       if (connection.type !== 'huggingface') {
-        return true;
+        return false;
       }
 
       // 对于 HuggingFace，检查当前路径
@@ -256,7 +290,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       // 其他情况（在具体数据集内部）不允许远程搜索
       return false;
     } catch {
-      return true; // 出错时允许搜索（保持向后兼容）
+      return false; // 出错时不允许搜索
     }
   };
   const loadDirectory = async (path: string, isManual = false, forceReload = false) => {
@@ -271,7 +305,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     }
 
     // 检查存储是否已连接，如果未连接则返回错误但不设置loading状态
-    if (!StorageServiceManager.isConnected()) {
+    if (!isConnected()) {
       console.warn('Storage not connected, cannot load directory:', path);
       setError('Storage connection not ready');
       // 不在这里设置setLoading(false)，让重试机制处理
@@ -373,16 +407,20 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       console.log('Loading directory from server:', path);
 
       // 获取当前客户端的默认分页大小
-      const currentClient = StorageServiceManager.getCurrentClient();
+      const currentClient = getCurrentClient();
       const defaultPageSize = currentClient.getDefaultPageSize();
 
       // 构建请求选项
-      const listOptions: Partial<ListOptions> = {};
-      if (defaultPageSize) {
-        listOptions.pageSize = defaultPageSize;
-      }
+      const listOptions: ListOptions = {
+        pageSize: defaultPageSize || null,
+        marker: null,
+        prefix: null,
+        recursive: null,
+        sortBy: null,
+        sortOrder: null,
+      };
 
-      const fileList = await StorageServiceManager.listDirectory(path, listOptions);
+      const fileList = await listDirectory(path, listOptions);
       setFiles(fileList.files);
       setCurrentPath(path);
 
@@ -537,12 +575,16 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         setLoadingMore(true);
         console.log('Loading more files with marker:', nextMarker);
 
-        const currentClient = StorageServiceManager.getCurrentClient();
+        const currentClient = getCurrentClient();
         const defaultPageSize = currentClient.getDefaultPageSize();
 
-        const result = await StorageServiceManager.listDirectory(currentPath, {
-          marker: nextMarker, // nextMarker can be null/undefined, which is fine
+        const result = await listDirectory(currentPath, {
+          marker: nextMarker || null, // 将 undefined 转换为 null
           pageSize: defaultPageSize || 1000, // 使用客户端默认页面大小，fallback 到 1000
+          prefix: null,
+          recursive: null,
+          sortBy: null,
+          sortOrder: null,
         });
 
         // 将新文件追加到现有文件列表
@@ -631,19 +673,23 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
 
       // 获取完整的文件列表（处理分页）
       setIsRefreshing(true); // 使用刷新状态而不是全屏loading
-      let allFiles: StorageFile[] = [];
+      const allFiles: StorageFile[] = [];
       let hasMorePages = true;
       let marker: string | undefined;
 
       console.log('Fetching complete file list for folder download...');
 
-      const currentClient = StorageServiceManager.getCurrentClient();
+      const currentClient = getCurrentClient();
       const defaultPageSize = currentClient.getDefaultPageSize();
 
       while (hasMorePages) {
-        const result = await StorageServiceManager.listDirectory(currentPath, {
-          marker,
+        const result = await listDirectory(currentPath, {
+          marker: marker || null,
           pageSize: defaultPageSize || 1000, // 使用客户端默认页面大小，fallback 到 1000
+          prefix: null,
+          recursive: null,
+          sortBy: null,
+          sortOrder: null,
         });
 
         allFiles.push(...result.files);
@@ -702,7 +748,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     let retryTimer: NodeJS.Timeout;
 
     // 如果存储已连接，直接加载
-    if (StorageServiceManager.isConnected()) {
+    if (isConnected()) {
       // 如果是首次加载或路径不同时才加载
       if (!currentPath || initialPath !== currentPath) {
         loadDirectory(initialPath);
@@ -711,7 +757,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       // 只有当错误是由于存储未连接引起时才重试
       console.log('Storage not connected, setting up retry...');
       retryTimer = setTimeout(() => {
-        if (StorageServiceManager.isConnected()) {
+        if (isConnected()) {
           console.log('Storage connection ready, retrying directory load');
           setError(''); // 清除错误状态
           loadDirectory(initialPath || currentPath, false, true);
@@ -728,7 +774,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
 
   // 响应从文件查看器返回的刷新请求（文件关联模式）
   useEffect(() => {
-    if (shouldRefresh && StorageServiceManager.isConnected()) {
+    if (shouldRefresh && isConnected()) {
       console.log('File association mode: refreshing FileBrowser after returning from viewer');
       setError(''); // 清除可能存在的错误状态
 
@@ -792,43 +838,6 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     };
   }, [currentPath]);
 
-  // 监听容器大小变化
-  useEffect(() => {
-    const updateContainerHeight = () => {
-      if (containerRef.current && tableHeaderRef.current) {
-        const mainRect = containerRef.current.getBoundingClientRect();
-        const headerRect = tableHeaderRef.current.getBoundingClientRect();
-        setContainerHeight(mainRect.height);
-        setTableHeaderHeight(headerRect.height);
-      } else if (containerRef.current) {
-        // 如果表头还没有渲染，使用默认值
-        const rect = containerRef.current.getBoundingClientRect();
-        setContainerHeight(rect.height);
-      }
-    };
-
-    updateContainerHeight();
-    window.addEventListener('resize', updateContainerHeight);
-
-    return () => {
-      window.removeEventListener('resize', updateContainerHeight);
-    };
-  }, []);
-
-  // 当文件列表变化时重新计算高度（确保表头已渲染）
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (containerRef.current && tableHeaderRef.current) {
-        const mainRect = containerRef.current.getBoundingClientRect();
-        const headerRect = tableHeaderRef.current.getBoundingClientRect();
-        setContainerHeight(mainRect.height);
-        setTableHeaderHeight(headerRect.height);
-      }
-    }, 50); // 给一点时间让DOM更新
-
-    return () => clearTimeout(timer);
-  }, [files.length, loading, error]); // 当这些状态变化时重新计算
-
   const navigateUp = () => {
     if (currentPath === '') return; // Already at root
 
@@ -861,21 +870,43 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       loadDirectory(newPath);
     } else {
       // 处理所有类型的文件，不仅仅是文本文件
-      const currentStorageClient = StorageServiceManager.getCurrentClient();
+      const currentStorageClient = getCurrentClient();
       const fullPath = currentPath ? `${currentPath}/${file.basename}` : file.basename;
-      onFileSelect(file, fullPath, currentStorageClient, files);
+
+      // 检查是否有用户设置的默认插件
+      const defaultPluginId = defaultPluginAssociationService.getDefaultPluginForFile(
+        file.filename
+      );
+
+      // 如果有默认插件，则使用默认插件打开；否则使用默认行为
+      onFileSelect(
+        file,
+        fullPath,
+        currentStorageClient,
+        files,
+        false,
+        defaultPluginId || undefined
+      );
     }
   };
 
   const handleOpenAsText = (file: StorageFile) => {
     // 强制以文本格式打开文件
-    const currentStorageClient = StorageServiceManager.getCurrentClient();
+    const currentStorageClient = getCurrentClient();
     const fullPath = currentPath ? `${currentPath}/${file.basename}` : file.basename;
     // 通过forceTextMode参数告诉FileViewer强制以文本格式打开
     onFileSelect(file, fullPath, currentStorageClient, files, true);
   };
 
-  const connection = StorageServiceManager.getConnection();
+  const handleOpenWithPlugin = (file: StorageFile, pluginId: string) => {
+    // 使用指定的插件打开文件
+    const currentStorageClient = getCurrentClient();
+    const fullPath = currentPath ? `${currentPath}/${file.basename}` : file.basename;
+    // 传递pluginId给文件查看器
+    onFileSelect(file, fullPath, currentStorageClient, files, false, pluginId);
+  };
+
+  const connection = currentConnection;
 
   const navigateToSegment = (index: number) => {
     // 如果当前有错误，先清除错误状态
@@ -917,12 +948,12 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   // 复制完整路径到剪贴板
   const copyFullPath = async () => {
     try {
-      const connection = StorageServiceManager.getConnection();
+      const connection = currentConnection;
       if (!connection) return;
 
-      // 使用 StorageServiceManager.getFileUrl 获取正确的 URL
+      // 使用 getFileUrl 获取正确的 URL
       // 这样可以正确处理 HuggingFace 等特殊协议
-      const fullPath = StorageServiceManager.getFileUrl(currentPath);
+      const fullPath = getFileUrl(currentPath);
 
       const success = await copyToClipboard(fullPath);
       if (success) {
@@ -969,7 +1000,15 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
               {showHidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
               <span className="hidden lg:inline">{t('hide.hidden')}</span>
             </button>
-            <LanguageSwitcher />
+            {/* 插件管理按钮 */}
+            <button
+              onClick={() => setShowPluginManager(true)}
+              className="flex items-center space-x-2 p-2 sm:px-3 sm:py-2 text-sm text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+              title={t('plugin.management')}
+            >
+              <Package className="w-4 h-4" />
+              <span className="hidden lg:inline">{t('plugin.management')}</span>
+            </button>
             {/* 响应式设置按钮 */}
             <button
               onClick={() => setShowSettings(true)}
@@ -1012,7 +1051,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
             showHomeIcon={true}
           />
 
-          {/* 搜索框和刷新按钮 */}
+          {/* 搜索框和工具按钮 */}
           <div className="flex items-center space-x-2 lg:space-x-3 flex-shrink-0">
             {searchTerm && (
               <div className="hidden sm:block text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
@@ -1031,6 +1070,32 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
               </button>
             )}
 
+            {/* 视图模式切换按钮 - 紧凑版 */}
+            <div className="flex items-center bg-gray-100 dark:bg-gray-700 rounded-lg p-0.5">
+              <button
+                onClick={() => setViewMode('list')}
+                className={`p-1.5 rounded-md transition-all ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                }`}
+                title={t('view.toggle.list')}
+              >
+                <List className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 rounded-md transition-all ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                }`}
+                title={t('view.toggle.grid')}
+              >
+                <Grid className="w-4 h-4" />
+              </button>
+            </div>
+
             <div className="relative">
               <Search className="absolute left-2 lg:left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
               <input
@@ -1046,7 +1111,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                     if (currentView === 'directory' && searchTerm.trim()) {
                       // 检查本地是否有搜索结果
                       const localResults = getDisplayFiles();
-                      const client = StorageServiceManager.getCurrentClient();
+                      const client = getCurrentClient();
 
                       // 如果本地没有结果且支持远程搜索且允许远程搜索，则触发远程搜索
                       if (
@@ -1130,62 +1195,64 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
 
           {!loading && !error && (
             <>
-              {/* 表头 */}
-              <div
-                ref={tableHeaderRef}
-                className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 lg:px-6 py-3"
-              >
-                <div className="flex items-center">
-                  <div className="flex-1 pr-2 lg:pr-4">
-                    <div
-                      className="flex items-center cursor-pointer hover:text-gray-700 dark:hover:text-gray-300 select-none"
-                      onClick={() => handleSort('name')}
-                    >
-                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {t('name')}
-                      </span>
-                      {sortField === 'name' &&
-                        (sortDirection === 'asc' ? (
-                          <ChevronUp className="ml-1 w-3 h-3" />
-                        ) : (
-                          <ChevronDown className="ml-1 w-3 h-3" />
-                        ))}
+              {/* 表头 - 仅在列表视图模式下显示 */}
+              {viewMode === 'list' && (
+                <div
+                  ref={tableHeaderRef}
+                  className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 lg:px-6 py-3"
+                >
+                  <div className="flex items-center">
+                    <div className="flex-1 pr-2 lg:pr-4">
+                      <div
+                        className="flex items-center cursor-pointer hover:text-gray-700 dark:hover:text-gray-300 select-none"
+                        onClick={() => handleSort('name')}
+                      >
+                        <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          {t('name')}
+                        </span>
+                        {sortField === 'name' &&
+                          (sortDirection === 'asc' ? (
+                            <ChevronUp className="ml-1 w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="ml-1 w-3 h-3" />
+                          ))}
+                      </div>
                     </div>
-                  </div>
-                  <div className="w-16 sm:w-20 lg:w-24 text-right pr-2 lg:pr-4">
-                    <div
-                      className="flex items-center justify-end cursor-pointer hover:text-gray-700 dark:hover:text-gray-300 select-none"
-                      onClick={() => handleSort('size')}
-                    >
-                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {t('size')}
-                      </span>
-                      {sortField === 'size' &&
-                        (sortDirection === 'asc' ? (
-                          <ChevronUp className="ml-1 w-3 h-3" />
-                        ) : (
-                          <ChevronDown className="ml-1 w-3 h-3" />
-                        ))}
+                    <div className="w-16 sm:w-20 lg:w-24 text-right pr-2 lg:pr-4">
+                      <div
+                        className="flex items-center justify-end cursor-pointer hover:text-gray-700 dark:hover:text-gray-300 select-none"
+                        onClick={() => handleSort('size')}
+                      >
+                        <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          {t('size')}
+                        </span>
+                        {sortField === 'size' &&
+                          (sortDirection === 'asc' ? (
+                            <ChevronUp className="ml-1 w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="ml-1 w-3 h-3" />
+                          ))}
+                      </div>
                     </div>
-                  </div>
-                  <div className="w-24 sm:w-32 lg:w-48 text-right">
-                    <div
-                      className="flex items-center justify-end cursor-pointer hover:text-gray-700 dark:hover:text-gray-300 select-none"
-                      onClick={() => handleSort('modified')}
-                    >
-                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {t('modified')}
-                      </span>
-                      {sortField === 'modified' &&
-                        (sortDirection === 'asc' ? (
-                          <ChevronUp className="ml-1 w-3 h-3" />
-                        ) : (
-                          <ChevronDown className="ml-1 w-3 h-3" />
-                        ))}
+                    <div className="w-24 sm:w-32 lg:w-48 text-right">
+                      <div
+                        className="flex items-center justify-end cursor-pointer hover:text-gray-700 dark:hover:text-gray-300 select-none"
+                        onClick={() => handleSort('modified')}
+                      >
+                        <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          {t('modified')}
+                        </span>
+                        {sortField === 'modified' &&
+                          (sortDirection === 'asc' ? (
+                            <ChevronUp className="ml-1 w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="ml-1 w-3 h-3" />
+                          ))}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* 文件列表或空状态 */}
               {files.length > 0 ? (
@@ -1210,14 +1277,27 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                     />
                   )
                 ) : (
-                  <div ref={fileListRef} className="bg-white dark:bg-gray-800 relative">
-                    <VirtualizedFileList
-                      files={getDisplayFiles()}
-                      onFileClick={handleItemClick}
-                      onFileOpenAsText={handleOpenAsText}
-                      height={containerHeight - tableHeaderHeight} // 恢复原来的高度
-                      onScrollToBottom={handleScrollToBottom}
-                    />
+                  <div
+                    ref={fileListRef}
+                    className="bg-white dark:bg-gray-800 relative flex-1 overflow-hidden"
+                  >
+                    {viewMode === 'list' ? (
+                      <VirtualizedFileList
+                        files={getDisplayFiles()}
+                        onFileClick={handleItemClick}
+                        onFileOpenAsText={handleOpenAsText}
+                        onFileOpenWithPlugin={handleOpenWithPlugin}
+                        onScrollToBottom={handleScrollToBottom}
+                      />
+                    ) : (
+                      <FileGridView
+                        files={getDisplayFiles()}
+                        onFileClick={handleItemClick}
+                        onFileOpenAsText={handleOpenAsText}
+                        onFileOpenWithPlugin={handleOpenWithPlugin}
+                        onScrollToBottom={handleScrollToBottom}
+                      />
+                    )}
                     {/* Loading more indicator - 绝对定位覆盖层 */}
                     {loadingMore && (
                       <div className="absolute bottom-0 left-0 right-0 px-4 py-2 bg-gray-50/95 dark:bg-gray-800/95 border-t border-gray-200 dark:border-gray-700 text-sm text-gray-600 dark:text-gray-400 backdrop-blur-sm">
@@ -1239,6 +1319,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
 
       {/* 设置面板 */}
       <SettingsPanel isOpen={showSettings} onClose={() => setShowSettings(false)} />
+
+      {/* 插件管理器 */}
+      {showPluginManager && <PluginManager onClose={() => setShowPluginManager(false)} />}
     </div>
   );
 };

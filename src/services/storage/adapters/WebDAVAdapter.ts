@@ -1,6 +1,6 @@
-import { StorageAdapter } from '../StorageClient';
-import { ConnectionConfig } from '../types';
 import { getHostnameFromUrl } from '../../../utils/urlUtils';
+import type { StorageAdapter } from '../StorageClient';
+import type { ConnectionConfig } from '../types';
 
 /**
  * WebDAV 存储适配器
@@ -20,7 +20,8 @@ export const webdavStorageAdapter: StorageAdapter = {
     }
 
     const connectionUrl = new URL(connection.url);
-    const scheme = connectionUrl.protocol === 'https:' ? 'webdavs' : 'webdav';
+    // 统一使用 webdav:// 协议，不区分 HTTP/HTTPS
+    const scheme = 'webdav';
     const cleanPath = path.replace(/^\/+/, '');
     const basePath = connectionUrl.pathname.replace(/\/+$/, '');
 

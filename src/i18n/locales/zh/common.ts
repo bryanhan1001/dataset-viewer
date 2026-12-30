@@ -1,11 +1,13 @@
 export const common = {
   // 应用信息
   'app.name': '数据集查看器',
-  'app.initializing': '正在初始化...',
 
   // 连接状态
-  'connected.to': '已连接到',
   'saved.connections': '已保存的连接',
+  'no.connection': '未连接',
+  'no.saved.connections': '暂无已保存的连接',
+  connected: '已连接',
+  disconnected: '已断开',
 
   // 基础操作
   save: '保存',
@@ -18,7 +20,6 @@ export const common = {
   ok: '确定',
   retry: '重试',
   loading: '加载中...',
-  'loading.pointCloud': '正在加载点云渲染器...',
   optional: '(可选)',
   close: '关闭',
   connecting: '连接中...',
@@ -81,4 +82,8 @@ export const common = {
   'breadcrumb.confirm': '确认',
   'breadcrumb.cancel': '取消',
   'breadcrumb.edit.path': '编辑路径',
+
+  // 连接管理
+  'delete.connection': '删除连接',
+  'confirm.delete.connection': '确定要删除这个连接吗？',
 };

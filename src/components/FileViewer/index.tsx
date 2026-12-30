@@ -1,10 +1,13 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { StorageFile } from '../../types';
+import type { FC, KeyboardEvent } from 'react';
+import { useRef, useState } from 'react';
+import type { StorageClient } from '../../services/storage/types';
+import type { StorageFile } from '../../types';
+import { FileViewerContent } from './FileViewerContent';
 import { FileViewerHeader } from './FileViewerHeader';
 import { FileViewerSearchBar } from './FileViewerSearchBar';
-import { FileViewerContent } from './FileViewerContent';
 import { useFileLoader } from './hooks/useFileLoader';
 import { useFileSearch } from './hooks/useFileSearch';
+
 // 定义 VirtualizedTextViewer 的 ref 接口
 interface VirtualizedTextViewerRef {
   scrollToLine: (lineNumber: number, column?: number) => void;
@@ -15,14 +18,15 @@ interface VirtualizedTextViewerRef {
 interface FileViewerProps {
   file: StorageFile;
   filePath: string;
-  storageClient?: any;
+  storageClient?: StorageClient;
   hasAssociatedFiles?: boolean;
   onBack: () => void;
   hideBackButton?: boolean; // 新增属性，用于隐藏返回按钮
   forceTextMode?: boolean; // 新增属性，用于强制以文本格式打开
+  pluginId?: string; // 新增属性，指定使用的插件ID
 }
 
-export const FileViewer: React.FC<FileViewerProps> = ({
+export const FileViewer: FC<FileViewerProps> = ({
   file,
   filePath,
   storageClient,
@@ -30,44 +34,20 @@ export const FileViewer: React.FC<FileViewerProps> = ({
   onBack,
   hideBackButton,
   forceTextMode,
+  pluginId,
 }) => {
   const fileLoader = useFileLoader(file, filePath, forceTextMode);
 
   // 创建需要的refs
-  const textViewerRef = useRef<VirtualizedTextViewerRef>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mainContainerRef = useRef<HTMLDivElement>(null);
-  const loadMoreSectionRef = useRef<HTMLDivElement>(null);
-  const mainDivRef = useRef<HTMLDivElement>(null);
-
-  // 动态计算容器高度
-  const [containerHeight, setContainerHeight] = useState<number>(600);
+  const textViewerRef = useRef<VirtualizedTextViewerRef | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mainContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSectionRef = useRef<HTMLDivElement | null>(null);
+  const mainDivRef = useRef<HTMLDivElement | null>(null);
 
   // Markdown 预览状态
   const [isMarkdownPreviewOpen, setIsMarkdownPreviewOpen] = useState(false);
 
-  useEffect(() => {
-    const updateHeight = () => {
-      if (mainDivRef.current) {
-        const rect = mainDivRef.current.getBoundingClientRect();
-        const headerHeight = 60; // 估算 header 高度
-        const searchBarHeight = 50; // 估算搜索栏高度
-        const availableHeight = rect.height - headerHeight - searchBarHeight;
-        setContainerHeight(Math.max(400, availableHeight));
-      }
-    };
-
-    updateHeight();
-
-    const resizeObserver = new ResizeObserver(updateHeight);
-    if (mainDivRef.current) {
-      resizeObserver.observe(mainDivRef.current);
-    }
-
-    return () => {
-      resizeObserver.disconnect();
-    };
-  }, []);
   const {
     content,
     loading,
@@ -147,7 +127,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
     }
   };
 
-  const handlePercentKeyPress = (e: React.KeyboardEvent) => {
+  const handlePercentKeyPress = (e: KeyboardEvent) => {
     if (e.key === 'Enter') {
       handlePercentageJump();
     } else if (e.key === 'Escape') {
@@ -215,7 +195,6 @@ export const FileViewer: React.FC<FileViewerProps> = ({
         handleSearchResults={handleSearchResults}
         handleScrollToBottom={handleScrollToBottom}
         handleScrollToTop={handleScrollToTop}
-        containerHeight={containerHeight}
         calculateStartLineNumber={calculateStartLineNumber}
         currentSearchIndex={currentSearchIndex}
         fullFileSearchMode={fullFileSearchMode}
@@ -236,6 +215,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
         setIsMarkdownPreviewOpen={setIsMarkdownPreviewOpen}
         loadFileContent={loadFileContent}
         forceTextMode={forceTextMode}
+        pluginId={pluginId}
       />
     </div>
   );

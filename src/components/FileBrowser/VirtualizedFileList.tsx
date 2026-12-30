@@ -1,24 +1,29 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FC, MouseEvent } from 'react';
 import { useIsMobile } from '../../hooks/useMediaQuery';
+import { defaultPluginAssociationService } from '../../services/defaultPluginAssociationService';
+import { pluginFramework, type ViewerOption } from '../../services/plugin/pluginFramework';
 import type { StorageFile } from '../../types';
 import { FileIcon } from '../../utils/fileIcons';
 import { getFileType } from '../../utils/fileTypes';
-import { formatFileSize } from '../../utils/fileUtils';
+import { formatFileSize } from '../../utils/typeUtils';
 import { ContextMenu } from '../common/ContextMenu';
 
 interface VirtualizedFileListProps {
   files: StorageFile[];
   onFileClick: (file: StorageFile) => void;
   onFileOpenAsText?: (file: StorageFile) => void;
+  onFileOpenWithPlugin?: (file: StorageFile, pluginId: string) => void;
   height?: number;
   onScrollToBottom?: () => void;
 }
 
-export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
+export const VirtualizedFileList: FC<VirtualizedFileListProps> = ({
   files,
   onFileClick,
   onFileOpenAsText,
+  onFileOpenWithPlugin,
   height,
   onScrollToBottom,
 }) => {
@@ -31,18 +36,22 @@ export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
     x: number;
     y: number;
     file: StorageFile | null;
+    compatiblePlugins: ViewerOption[];
+    defaultPluginId: string | null;
   }>({
     visible: false,
     x: 0,
     y: 0,
     file: null,
+    compatiblePlugins: [],
+    defaultPluginId: null,
   });
 
   // 直接使用传入的文件列表，不进行过滤和排序（由调用方处理）
   const processedFiles = files;
 
   // 创建虚拟化容器引用
-  const parentRef = React.useRef<HTMLDivElement>(null);
+  const parentRef = useRef<HTMLDivElement>(null);
 
   // 虚拟化配置
   const virtualizer = useVirtualizer({
@@ -124,11 +133,11 @@ export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
   // 渲染文件图标
   const renderFileIcon = (file: StorageFile) => {
     const fileType = file.type === 'directory' ? 'directory' : getFileType(file.filename);
-    return <FileIcon fileType={fileType} size="md" className="mr-3" />;
+    return <FileIcon fileType={fileType} size="md" className="mr-3" filename={file.filename} />;
   };
 
   // Handle right-click context menu
-  const handleContextMenu = (e: React.MouseEvent, file: StorageFile) => {
+  const handleContextMenu = (e: MouseEvent, file: StorageFile) => {
     // Only show context menu for files, not directories
     if (file.type !== 'file' || !onFileOpenAsText) {
       return;
@@ -137,11 +146,19 @@ export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
+    // 获取兼容的插件列表
+    const compatiblePlugins = pluginFramework.getCompatiblePlugins(file.filename);
+
+    // 获取默认插件ID
+    const defaultPluginId = defaultPluginAssociationService.getDefaultPluginForFile(file.filename);
+
     setContextMenu({
       visible: true,
       x: e.clientX,
       y: e.clientY,
       file,
+      compatiblePlugins,
+      defaultPluginId,
     });
   };
 
@@ -151,6 +168,8 @@ export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
       x: 0,
       y: 0,
       file: null,
+      compatiblePlugins: [],
+      defaultPluginId: null,
     });
   };
 
@@ -158,6 +177,25 @@ export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
     if (contextMenu.file && onFileOpenAsText) {
       onFileOpenAsText(contextMenu.file);
     }
+  };
+
+  const handleOpenWithPlugin = (pluginId: string, setAsDefault: boolean) => {
+    if (!contextMenu.file || !onFileOpenWithPlugin) {
+      return;
+    }
+
+    // 如果需要设为默认
+    if (setAsDefault) {
+      const extension = defaultPluginAssociationService.getExtensionFromFilename(
+        contextMenu.file.filename
+      );
+      if (extension) {
+        defaultPluginAssociationService.setDefaultPlugin(extension, pluginId);
+      }
+    }
+
+    // 使用插件打开文件
+    onFileOpenWithPlugin(contextMenu.file, pluginId);
   };
   const formatDate = (dateString: string): string => {
     // 如果日期字符串为空或无效，返回横杠
@@ -192,85 +230,86 @@ export const VirtualizedFileList: React.FC<VirtualizedFileListProps> = ({
   };
 
   return (
-    <>
+    <div
+      ref={parentRef}
+      style={{ height: height ? `${height}px` : '100%' }}
+      className="h-full overflow-auto"
+      data-virtualized-container="true"
+    >
       <div
-        ref={parentRef}
-        style={{ height: height ? `${height}px` : '100%' }}
-        className="h-full overflow-auto"
-        data-virtualized-container
+        style={{
+          height: `${virtualizer.getTotalSize()}px`,
+          width: '100%',
+          position: 'relative',
+        }}
       >
-        <div
-          style={{
-            height: `${virtualizer.getTotalSize()}px`,
-            width: '100%',
-            position: 'relative',
-          }}
-        >
-          {virtualizer.getVirtualItems().map(virtualItem => {
-            const file = processedFiles[virtualItem.index];
+        {virtualizer.getVirtualItems().map(virtualItem => {
+          const file = processedFiles[virtualItem.index];
 
-            return (
+          return (
+            <div
+              key={virtualItem.key}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: `${virtualItem.size}px`,
+                transform: `translateY(${virtualItem.start}px)`,
+              }}
+              className="border-b border-gray-200 dark:border-gray-700"
+            >
               <div
-                key={virtualItem.key}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: `${virtualItem.size}px`,
-                  transform: `translateY(${virtualItem.start}px)`,
+                role="button"
+                tabIndex={0}
+                onClick={() => onFileClick(file)}
+                onContextMenu={e => handleContextMenu(e, file)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onFileClick(file);
+                  }
                 }}
-                className="border-b border-gray-200 dark:border-gray-700"
+                className="flex items-center px-4 lg:px-6 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer transition-colors h-full"
               >
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onFileClick(file)}
-                  onContextMenu={e => handleContextMenu(e, file)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onFileClick(file);
-                    }
-                  }}
-                  className="flex items-center px-4 lg:px-6 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer transition-colors h-full"
-                >
-                  {/* 文件图标和名称 */}
-                  <div className="flex items-center flex-1 min-w-0 pr-2 lg:pr-4">
-                    {renderFileIcon(file)}
-                    <span
-                      className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate"
-                      title={file.basename}
-                    >
-                      {file.basename}
-                    </span>
-                  </div>
+                {/* 文件图标和名称 */}
+                <div className="flex items-center flex-1 min-w-0 pr-2 lg:pr-4">
+                  {renderFileIcon(file)}
+                  <span
+                    className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate"
+                    title={file.basename}
+                  >
+                    {file.basename}
+                  </span>
+                </div>
 
-                  {/* 文件大小 */}
-                  <div className="w-16 sm:w-20 lg:w-24 text-sm text-gray-500 dark:text-gray-400 text-right pr-2 lg:pr-4 flex-shrink-0">
-                    {file.type === 'file' ? formatFileSize(file.size) : '—'}
-                  </div>
+                {/* 文件大小 */}
+                <div className="w-16 sm:w-20 lg:w-24 text-sm text-gray-500 dark:text-gray-400 text-right pr-2 lg:pr-4 flex-shrink-0">
+                  {file.type === 'file' ? formatFileSize(file.size) : '—'}
+                </div>
 
-                  {/* 修改时间 */}
-                  <div className="w-24 sm:w-32 lg:w-48 text-sm text-gray-500 dark:text-gray-400 text-right flex-shrink-0">
-                    {formatDate(file.lastmod)}
-                  </div>
+                {/* 修改时间 */}
+                <div className="w-24 sm:w-32 lg:w-48 text-sm text-gray-500 dark:text-gray-400 text-right flex-shrink-0">
+                  {formatDate(file.lastmod)}
                 </div>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Context Menu */}
-      {contextMenu.visible && (
+      {contextMenu.visible && contextMenu.file && (
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
+          compatiblePlugins={contextMenu.compatiblePlugins}
+          defaultPluginId={contextMenu.defaultPluginId}
           onOpenAsText={handleOpenAsText}
+          onOpenWithPlugin={handleOpenWithPlugin}
           onClose={handleCloseContextMenu}
         />
       )}
-    </>
+    </div>
   );
 };

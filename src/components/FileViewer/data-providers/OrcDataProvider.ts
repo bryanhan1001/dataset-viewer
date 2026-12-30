@@ -28,7 +28,7 @@ export class OrcDataProvider implements DataProvider {
   }
 
   private getFileName(): string {
-    return this.filePath.split(/[/\\]/).pop() || 'file.orc';
+    return this.filePath.split('?')[0].split(/[/\\]/).pop() || 'file.orc';
   }
 
   private getPreviewBase64(): string {

@@ -1,11 +1,13 @@
 export const common = {
   // App information
   'app.name': 'Dataset Viewer',
-  'app.initializing': 'Initializing...',
 
   // Connection status
-  'connected.to': 'Connected to',
   'saved.connections': 'Saved Connections',
+  'no.connection': 'No Connection',
+  'no.saved.connections': 'No saved connections',
+  connected: 'Connected',
+  disconnected: 'Disconnected',
 
   // Basic operations
   save: 'Save',
@@ -19,7 +21,6 @@ export const common = {
   ok: 'OK',
   retry: 'Retry',
   loading: 'Loading...',
-  'loading.pointCloud': 'Loading point cloud renderer...',
   optional: '(Optional)',
   connecting: 'Connecting...',
   deleted: 'Deleted',
@@ -82,4 +83,8 @@ export const common = {
   'breadcrumb.confirm': 'Confirm',
   'breadcrumb.cancel': 'Cancel',
   'breadcrumb.edit.path': 'Edit path',
+
+  // Connection management
+  'delete.connection': 'Delete connection',
+  'confirm.delete.connection': 'Are you sure you want to delete this connection?',
 };
