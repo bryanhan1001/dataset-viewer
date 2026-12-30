@@ -9,12 +9,14 @@ import type { ColorMode, PointCloudStats, LoadingProgress } from './types';
 
 interface PointCloudViewerProps {
   filePath: string;
+  fileFormat?: 'pcd' | 'ply' | 'xyz' | 'pts';
   onMetadataLoaded?: (metadata: any) => void;
   previewContent?: Uint8Array;
 }
 
 export const PointCloudViewer: FC<PointCloudViewerProps> = ({
   filePath,
+  fileFormat,
   onMetadataLoaded,
   previewContent,
 }) => {
@@ -64,7 +66,7 @@ export const PointCloudViewer: FC<PointCloudViewerProps> = ({
         arrayBuffer = await blob.arrayBuffer();
       }
 
-      const fileExtension = filePath.split('.').pop()?.toLowerCase();
+      const fileExtension = fileFormat || filePath.split('.').pop()?.toLowerCase();
       if (!fileExtension || !['pcd', 'ply', 'xyz', 'pts'].includes(fileExtension)) {
         throw new Error(`Unsupported file format: ${fileExtension}`);
       }
@@ -113,7 +115,7 @@ export const PointCloudViewer: FC<PointCloudViewerProps> = ({
       console.error('Failed to load point cloud:', err);
       setError(err instanceof Error ? err.message : t('pcd.error.loadFailed'));
     }
-  }, [filePath, previewContent, downloadFile, t, onMetadataLoaded]);
+  }, [filePath, fileFormat, previewContent, downloadFile, t, onMetadataLoaded]);
 
   // 初始化 - 等待容器准备好
   useEffect(() => {

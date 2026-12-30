@@ -209,7 +209,12 @@ export const MediaViewer: FC<MediaViewerProps> = ({
             mediaUrl = '';
           }
         } else {
-          const blob = new Blob([new Uint8Array(previewContent)], { type: getMimeType(fileName) });
+          const detectedMime = getMimeType(fileName);
+          const mimeType =
+            fileType === 'pdf' && detectedMime === 'application/octet-stream'
+              ? 'application/pdf'
+              : detectedMime;
+          const blob = new Blob([new Uint8Array(previewContent)], { type: mimeType });
           mediaUrl = URL.createObjectURL(blob);
         }
       } else {
@@ -260,7 +265,11 @@ export const MediaViewer: FC<MediaViewerProps> = ({
           setLoadingProgress(50);
           setIsAV1Video(false);
           setUseWasmDecoder(false);
-          mediaUrl = await getFileUrl(filePath);
+          const fallbackMime =
+            fileType === 'pdf' && getMimeType(fileName) === 'application/octet-stream'
+              ? 'application/pdf'
+              : undefined;
+          mediaUrl = await getFileUrl(filePath, fallbackMime);
         }
 
         cleanup();

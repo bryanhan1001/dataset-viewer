@@ -144,23 +144,22 @@ export async function getFileHeader(
   }
 }
 
-export async function getFileUrl(filePath: string): Promise<string> {
+export async function getFileUrl(filePath: string, overrideMimeType?: string): Promise<string> {
   // 获取文件的下载 URL
   const store = useStorageStore.getState();
   const fileUrl = store.getFileUrl(filePath);
 
   if (
+    overrideMimeType ||
     fileUrl.startsWith('local://') ||
     fileUrl.startsWith('webdav://') ||
     fileUrl.startsWith('webdavs://')
   ) {
-    // 对于本地文件和需要认证的 WebDAV 文件，获取数据并创建 Blob URL
-    // 浏览器的 iframe 无法处理 WebDAV 认证头，所以需要通过后端下载
+    // 对于指定了 MIME 类型、本地文件和需要认证的 WebDAV 文件，获取数据并创建 Blob URL
+    // 浏览器的 iframe 无法处理 WebDAV 认证头，且无后缀文件需要显式 MIME 类型
     const fileBlob = await store.downloadFile(filePath);
-    // 获取文件名以确定 MIME 类型
     const fileName = filePath.split('/').pop() || '';
-    const mimeType = getMimeType(fileName);
-    // 创建带有正确 MIME 类型的新 Blob
+    const mimeType = overrideMimeType || getMimeType(fileName);
     const typedBlob = new Blob([fileBlob], { type: mimeType });
     return URL.createObjectURL(typedBlob);
   } else {

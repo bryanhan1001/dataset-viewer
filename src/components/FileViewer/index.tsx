@@ -2,6 +2,7 @@ import type { FC, KeyboardEvent } from 'react';
 import { useRef, useState } from 'react';
 import type { StorageClient } from '../../services/storage/types';
 import type { StorageFile } from '../../types';
+import type { OverrideFormat } from '../../utils/fileTypes';
 import { FileViewerContent } from './FileViewerContent';
 import { FileViewerHeader } from './FileViewerHeader';
 import { FileViewerSearchBar } from './FileViewerSearchBar';
@@ -24,6 +25,8 @@ interface FileViewerProps {
   hideBackButton?: boolean; // 新增属性，用于隐藏返回按钮
   forceTextMode?: boolean; // 新增属性，用于强制以文本格式打开
   pluginId?: string; // 新增属性，指定使用的插件ID
+  overrideFormat?: OverrideFormat; // 手动指定的打开格式（覆盖后缀推断）
+  onOverrideFormatChange?: (format: OverrideFormat | undefined) => void;
 }
 
 export const FileViewer: FC<FileViewerProps> = ({
@@ -35,8 +38,10 @@ export const FileViewer: FC<FileViewerProps> = ({
   hideBackButton,
   forceTextMode,
   pluginId,
+  overrideFormat,
+  onOverrideFormatChange,
 }) => {
-  const fileLoader = useFileLoader(file, filePath, forceTextMode);
+  const fileLoader = useFileLoader(file, filePath, forceTextMode, overrideFormat);
 
   // 创建需要的refs
   const textViewerRef = useRef<VirtualizedTextViewerRef | null>(null);
@@ -150,6 +155,8 @@ export const FileViewer: FC<FileViewerProps> = ({
         presentationMetadata={presentationMetadata}
         currentFilePosition={currentFilePosition}
         totalSize={totalSize}
+        overrideFormat={overrideFormat}
+        onOverrideFormatChange={onOverrideFormatChange}
       />
 
       {fileInfo.isTextBased && (
@@ -216,6 +223,8 @@ export const FileViewer: FC<FileViewerProps> = ({
         loadFileContent={loadFileContent}
         forceTextMode={forceTextMode}
         pluginId={pluginId}
+        overrideFormat={overrideFormat}
+        onOverrideFormatChange={onOverrideFormatChange}
       />
     </div>
   );

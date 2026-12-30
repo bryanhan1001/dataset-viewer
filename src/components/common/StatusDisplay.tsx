@@ -12,6 +12,13 @@ import {
 import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  OVERRIDE_FORMAT_GROUPS,
+  type OverrideFormat,
+  QUICK_OVERRIDE_FORMATS,
+  getOverrideFormatOption,
+} from '../../utils/fileTypes';
+
 type StatusType =
   | 'loading'
   | 'error'
@@ -187,24 +194,105 @@ export const UnsupportedFormatDisplay: FC<{
   secondaryMessage?: string;
   className?: string;
   onOpenAsText?: () => void;
-}> = ({ message, secondaryMessage, className, onOpenAsText }) => {
+  onOpenAsFormat?: (format: OverrideFormat) => void;
+}> = ({ message, secondaryMessage, className, onOpenAsText, onOpenAsFormat }) => {
   const { t } = useTranslation();
+
+  if (!onOpenAsFormat) {
+    return (
+      <StatusDisplay
+        type="unsupported"
+        message={message || t('status.unsupported.format')}
+        secondaryMessage={secondaryMessage || t('status.unsupported.download')}
+        action={
+          onOpenAsText
+            ? {
+                label: t('viewer.open.as.text'),
+                onClick: onOpenAsText,
+                variant: 'primary',
+              }
+            : undefined
+        }
+        className={className}
+      />
+    );
+  }
+
   return (
-    <StatusDisplay
-      type="unsupported"
-      message={message || t('status.unsupported.format')}
-      secondaryMessage={secondaryMessage || t('status.unsupported.download')}
-      action={
-        onOpenAsText
-          ? {
-              label: t('viewer.open.as.text'),
-              onClick: onOpenAsText,
-              variant: 'primary',
-            }
-          : undefined
-      }
-      className={className}
-    />
+    <div
+      className={`flex-1 flex flex-col items-center justify-center min-h-0 bg-white dark:bg-gray-800 px-6 ${className || ''}`}
+    >
+      <div className="text-center py-12 max-w-lg">
+        <FileText className="mx-auto w-12 h-12 text-gray-400 dark:text-gray-500 mb-4" />
+        <p className="text-gray-500 dark:text-gray-400">
+          {message || t('status.unsupported.format')}
+        </p>
+        <p className="text-sm text-gray-400 dark:text-gray-500 mt-2 whitespace-pre-line">
+          {secondaryMessage || t('status.unsupported.download')}
+        </p>
+
+        {onOpenAsText && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onOpenAsText}
+              className="text-sm px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+            >
+              {t('viewer.open.as.text')}
+            </button>
+          </div>
+        )}
+
+        <div className="mt-6 pt-5 border-t border-gray-200 dark:border-gray-700">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+            {t('viewer.unsupported.format.choose')}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {QUICK_OVERRIDE_FORMATS.map(format => {
+              const option = getOverrideFormatOption(format);
+              return (
+                <button
+                  key={format}
+                  type="button"
+                  onClick={() => onOpenAsFormat(format)}
+                  className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                >
+                  {option ? t(option.labelKey) : format.toUpperCase()}
+                </button>
+              );
+            })}
+
+            <select
+              aria-label={t('viewer.format.select.other')}
+              defaultValue=""
+              onChange={e => {
+                const selected = e.target.value as OverrideFormat;
+                if (selected) {
+                  onOpenAsFormat(selected);
+                  e.target.value = '';
+                }
+              }}
+              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:border-gray-400 dark:hover:border-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="" disabled>
+                {t('viewer.format.select.other')}
+              </option>
+              {OVERRIDE_FORMAT_GROUPS.map(group => (
+                <optgroup key={group.id} label={t(group.labelKey)}>
+                  {group.options
+                    .filter(option => !QUICK_OVERRIDE_FORMATS.includes(option.format))
+                    .map(option => (
+                      <option key={option.format} value={option.format}>
+                        {t(option.labelKey)}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
 

@@ -1,12 +1,13 @@
 import { Loader2 } from 'lucide-react';
-import { forwardRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pluginFramework } from '../../services/plugin/pluginFramework';
 import { pluginManager } from '../../services/plugin/pluginManager';
 import type { StorageClient } from '../../services/storage/types';
 import { useStorageStore } from '../../stores/storageStore';
 import type { FullFileSearchResult, SearchResult, StorageFile } from '../../types';
+import type { OverrideFormat } from '../../utils/fileTypes';
 import { UnsupportedFormatDisplay } from '../common';
 import { LazyComponentWrapper } from './common';
 import { PluginViewer } from './PluginViewer';
@@ -75,6 +76,8 @@ interface FileViewerContentProps {
   loadFileContent: (forceLoad?: boolean) => Promise<void>;
   forceTextMode?: boolean; // 新增属性，用于强制以文本格式打开
   pluginId?: string; // 新增属性，指定使用的插件ID
+  overrideFormat?: OverrideFormat; // 手动指定的打开格式（覆盖后缀推断）
+  onOverrideFormatChange?: (format: OverrideFormat | undefined) => void;
 }
 
 export const FileViewerContent = forwardRef<
@@ -112,6 +115,8 @@ export const FileViewerContent = forwardRef<
       loadFileContent,
       forceTextMode,
       pluginId,
+      overrideFormat,
+      onOverrideFormatChange,
     },
     ref
   ) => {
@@ -119,13 +124,52 @@ export const FileViewerContent = forwardRef<
     const { getFileUrl } = useStorageStore();
     const [openAsText, setOpenAsText] = useState(!!forceTextMode);
 
+    useEffect(() => {
+      setOpenAsText(!!forceTextMode);
+    }, [filePath, forceTextMode, overrideFormat]);
+
     // 构建内置查看器的配置
     const getBuiltInViewerConfig = (viewerId: string) => {
       const ext = file.basename.toLowerCase();
+      const wordFileName =
+        overrideFormat === 'word' &&
+        !ext.endsWith('.docx') &&
+        !ext.endsWith('.doc') &&
+        !ext.endsWith('.rtf')
+          ? `${file.basename}.docx`
+          : file.basename;
+      const mediaFileType =
+        overrideFormat === 'image' ||
+        overrideFormat === 'pdf' ||
+        overrideFormat === 'video' ||
+        overrideFormat === 'audio'
+          ? overrideFormat
+          : (fileType as 'image' | 'pdf' | 'video' | 'audio');
+      const spreadsheetFileType =
+        overrideFormat === 'xlsx' || overrideFormat === 'ods' || overrideFormat === 'csv'
+          ? overrideFormat
+          : ext.endsWith('.xlsx') || ext.endsWith('.xls')
+            ? 'xlsx'
+            : ext.endsWith('.ods')
+              ? 'ods'
+              : 'csv';
+      const dataFileType =
+        overrideFormat === 'parquet' || overrideFormat === 'orc' || overrideFormat === 'csv'
+          ? overrideFormat
+          : ext.endsWith('.parquet') || ext.endsWith('.pqt')
+            ? 'parquet'
+            : ext.endsWith('.orc')
+              ? 'orc'
+              : 'csv';
+      const pointCloudFileFormat =
+        overrideFormat === 'pcd' || overrideFormat === 'ply' || overrideFormat === 'xyz'
+          ? overrideFormat
+          : undefined;
+
       const configs: Record<string, { component: any; props: any }> = {
         'builtin:word': {
           component: WordViewer,
-          props: { filePath, fileName: file.basename, fileSize: file.size },
+          props: { filePath, fileName: wordFileName, fileSize: file.size },
         },
         'builtin:presentation': {
           component: PresentationViewer,
@@ -141,7 +185,7 @@ export const FileViewerContent = forwardRef<
           props: {
             filePath,
             fileName: file.basename,
-            fileType: fileType as 'image' | 'pdf' | 'video' | 'audio',
+            fileType: mediaFileType,
             fileSize: file.size,
             hasAssociatedFiles,
           },
@@ -152,12 +196,7 @@ export const FileViewerContent = forwardRef<
             filePath,
             fileName: file.basename,
             fileSize: file.size,
-            fileType:
-              ext.endsWith('.xlsx') || ext.endsWith('.xls')
-                ? 'xlsx'
-                : ext.endsWith('.ods')
-                  ? 'ods'
-                  : 'csv',
+            fileType: spreadsheetFileType,
             onMetadataLoaded: setDataMetadata,
             storageClient,
           },
@@ -168,12 +207,7 @@ export const FileViewerContent = forwardRef<
             filePath,
             fileName: file.basename,
             fileSize: file.size,
-            fileType:
-              ext.endsWith('.parquet') || ext.endsWith('.pqt')
-                ? 'parquet'
-                : ext.endsWith('.orc')
-                  ? 'orc'
-                  : 'csv',
+            fileType: dataFileType,
             onMetadataLoaded: setDataMetadata,
             storageClient,
           },
@@ -188,7 +222,11 @@ export const FileViewerContent = forwardRef<
         },
         'builtin:pointcloud': {
           component: PointCloudViewer,
-          props: { filePath, onMetadataLoaded: setDataMetadata },
+          props: {
+            filePath,
+            fileFormat: pointCloudFileFormat,
+            onMetadataLoaded: setDataMetadata,
+          },
         },
       };
       return configs[viewerId];
@@ -196,6 +234,14 @@ export const FileViewerContent = forwardRef<
 
     // 渲染文本/Markdown查看器
     const renderTextViewer = (isMarkdownMode = false) => {
+      const lowerName = file.basename.toLowerCase();
+      const effectiveFileName =
+        overrideFormat === 'json' && !lowerName.endsWith('.json')
+          ? `${file.basename}.json`
+          : overrideFormat === 'markdown' && !lowerName.endsWith('.md')
+            ? `${file.basename}.md`
+            : file.basename;
+
       return (
         <div className="flex flex-col flex-1 overflow-hidden">
           {/* 顶部加载状态指示器 */}
@@ -219,7 +265,7 @@ export const FileViewerContent = forwardRef<
               startLineNumber={calculateStartLineNumber ? calculateStartLineNumber(0) : 1}
               currentSearchIndex={currentSearchIndex}
               searchResults={fullFileSearchMode ? fullFileSearchResults : searchResults}
-              fileName={file.basename}
+              fileName={effectiveFileName}
               isMarkdown={isMarkdownMode && !openAsText}
               isMarkdownPreviewOpen={isMarkdownPreviewOpen}
               setIsMarkdownPreviewOpen={setIsMarkdownPreviewOpen}
@@ -252,7 +298,13 @@ export const FileViewerContent = forwardRef<
       const config = getBuiltInViewerConfig(viewerId);
       if (!config) return null;
 
-      return <LazyComponentWrapper component={config.component} props={config.props} />;
+      return (
+        <LazyComponentWrapper
+          key={`${viewerId}-${overrideFormat ?? 'auto'}`}
+          component={config.component}
+          props={config.props}
+        />
+      );
     };
 
     // 处理加载状态
@@ -277,6 +329,30 @@ export const FileViewerContent = forwardRef<
           </div>
         </div>
       );
+    }
+
+    // 如果用户手动指定了打开格式，最高优先级直接路由
+    if (overrideFormat) {
+      const overrideViewerMap: Record<OverrideFormat, string> = {
+        text: 'builtin:text',
+        json: 'builtin:text',
+        markdown: 'builtin:markdown',
+        orc: 'builtin:data',
+        parquet: 'builtin:data',
+        csv: 'builtin:spreadsheet',
+        xlsx: 'builtin:spreadsheet',
+        ods: 'builtin:spreadsheet',
+        word: 'builtin:word',
+        presentation: 'builtin:presentation',
+        pdf: 'builtin:media',
+        image: 'builtin:media',
+        video: 'builtin:media',
+        audio: 'builtin:media',
+        pcd: 'builtin:pointcloud',
+        ply: 'builtin:pointcloud',
+        xyz: 'builtin:pointcloud',
+      };
+      return renderBuiltInViewer(overrideViewerMap[overrideFormat]);
     }
 
     // 如果指定了 pluginId，优先使用指定的查看器
@@ -354,6 +430,9 @@ export const FileViewerContent = forwardRef<
           }
           setOpenAsText(true);
         }}
+        onOpenAsFormat={
+          onOverrideFormatChange ? format => onOverrideFormatChange(format) : undefined
+        }
       />
     );
   }

@@ -6,7 +6,7 @@ import { defaultPluginAssociationService } from '../../services/defaultPluginAss
 import { pluginFramework, type ViewerOption } from '../../services/plugin/pluginFramework';
 import type { StorageFile } from '../../types';
 import { FileIcon } from '../../utils/fileIcons';
-import { getFileType } from '../../utils/fileTypes';
+import { getFileType, type OverrideFormat } from '../../utils/fileTypes';
 import { formatFileSize } from '../../utils/typeUtils';
 import { ContextMenu } from '../common/ContextMenu';
 
@@ -14,6 +14,7 @@ interface FileGridViewProps {
   files: StorageFile[];
   onFileClick: (file: StorageFile) => void;
   onFileOpenAsText?: (file: StorageFile) => void;
+  onFileOpenAsFormat?: (file: StorageFile, format: OverrideFormat) => void;
   onFileOpenWithPlugin?: (file: StorageFile, pluginId: string) => void;
   onScrollToBottom?: () => void;
 }
@@ -22,6 +23,7 @@ export const FileGridView: FC<FileGridViewProps> = ({
   files,
   onFileClick,
   onFileOpenAsText,
+  onFileOpenAsFormat,
   onFileOpenWithPlugin,
   onScrollToBottom,
 }) => {
@@ -193,6 +195,12 @@ export const FileGridView: FC<FileGridViewProps> = ({
     }
   };
 
+  const handleOpenAsFormat = (format: OverrideFormat) => {
+    if (contextMenu.file && onFileOpenAsFormat) {
+      onFileOpenAsFormat(contextMenu.file, format);
+    }
+  };
+
   const handleOpenWithPlugin = (pluginId: string, setAsDefault: boolean) => {
     if (!contextMenu.file || !onFileOpenWithPlugin) {
       return;
@@ -292,6 +300,7 @@ export const FileGridView: FC<FileGridViewProps> = ({
           compatiblePlugins={contextMenu.compatiblePlugins}
           defaultPluginId={contextMenu.defaultPluginId}
           onOpenAsText={handleOpenAsText}
+          onOpenAsFormat={onFileOpenAsFormat ? handleOpenAsFormat : undefined}
           onOpenWithPlugin={handleOpenWithPlugin}
           onClose={handleCloseContextMenu}
         />

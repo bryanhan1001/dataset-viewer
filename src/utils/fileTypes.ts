@@ -253,3 +253,110 @@ export const getMediaExtensions = (): string[] => {
     ...getExtensionsByType('pdf'),
   ];
 };
+
+export type OverrideFormat =
+  | 'orc'
+  | 'parquet'
+  | 'csv'
+  | 'xlsx'
+  | 'ods'
+  | 'text'
+  | 'markdown'
+  | 'json'
+  | 'pdf'
+  | 'word'
+  | 'presentation'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'pcd'
+  | 'ply'
+  | 'xyz';
+
+export type OverrideFormatGroupId = 'data' | 'document' | 'media' | 'pointcloud';
+
+export interface OverrideFormatOption {
+  format: OverrideFormat;
+  labelKey: string;
+  group: OverrideFormatGroupId;
+  fileType: FileType;
+}
+
+export interface OverrideFormatGroup {
+  id: OverrideFormatGroupId;
+  labelKey: string;
+  options: OverrideFormatOption[];
+}
+
+export const OVERRIDE_FORMAT_GROUPS: OverrideFormatGroup[] = [
+  {
+    id: 'data',
+    labelKey: 'openFormat.group.data',
+    options: [
+      { format: 'orc', labelKey: 'openFormat.orc', group: 'data', fileType: 'data' },
+      { format: 'parquet', labelKey: 'openFormat.parquet', group: 'data', fileType: 'data' },
+      { format: 'csv', labelKey: 'openFormat.csv', group: 'data', fileType: 'spreadsheet' },
+      { format: 'xlsx', labelKey: 'openFormat.xlsx', group: 'data', fileType: 'spreadsheet' },
+      { format: 'ods', labelKey: 'openFormat.ods', group: 'data', fileType: 'spreadsheet' },
+    ],
+  },
+  {
+    id: 'document',
+    labelKey: 'openFormat.group.document',
+    options: [
+      { format: 'text', labelKey: 'openFormat.text', group: 'document', fileType: 'text' },
+      {
+        format: 'markdown',
+        labelKey: 'openFormat.markdown',
+        group: 'document',
+        fileType: 'markdown',
+      },
+      { format: 'json', labelKey: 'openFormat.json', group: 'document', fileType: 'text' },
+      { format: 'pdf', labelKey: 'openFormat.pdf', group: 'document', fileType: 'pdf' },
+      { format: 'word', labelKey: 'openFormat.word', group: 'document', fileType: 'word' },
+      {
+        format: 'presentation',
+        labelKey: 'openFormat.presentation',
+        group: 'document',
+        fileType: 'presentation',
+      },
+    ],
+  },
+  {
+    id: 'media',
+    labelKey: 'openFormat.group.media',
+    options: [
+      { format: 'image', labelKey: 'openFormat.image', group: 'media', fileType: 'image' },
+      { format: 'video', labelKey: 'openFormat.video', group: 'media', fileType: 'video' },
+      { format: 'audio', labelKey: 'openFormat.audio', group: 'media', fileType: 'audio' },
+    ],
+  },
+  {
+    id: 'pointcloud',
+    labelKey: 'openFormat.group.pointcloud',
+    options: [
+      { format: 'pcd', labelKey: 'openFormat.pcd', group: 'pointcloud', fileType: 'pointcloud' },
+      { format: 'ply', labelKey: 'openFormat.ply', group: 'pointcloud', fileType: 'pointcloud' },
+      { format: 'xyz', labelKey: 'openFormat.xyz', group: 'pointcloud', fileType: 'pointcloud' },
+    ],
+  },
+];
+
+export const QUICK_OVERRIDE_FORMATS: OverrideFormat[] = ['orc', 'parquet', 'csv', 'json'];
+
+const OVERRIDE_FORMAT_MAP: Record<OverrideFormat, OverrideFormatOption> =
+  OVERRIDE_FORMAT_GROUPS.reduce(
+    (acc, group) => {
+      for (const option of group.options) {
+        acc[option.format] = option;
+      }
+      return acc;
+    },
+    {} as Record<OverrideFormat, OverrideFormatOption>
+  );
+
+export const getOverrideFormatOption = (format: OverrideFormat): OverrideFormatOption | undefined =>
+  OVERRIDE_FORMAT_MAP[format];
+
+export const getFileTypeFromOverrideFormat = (format: OverrideFormat): FileType =>
+  OVERRIDE_FORMAT_MAP[format].fileType;

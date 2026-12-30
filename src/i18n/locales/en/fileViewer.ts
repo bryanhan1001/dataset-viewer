@@ -172,10 +172,38 @@ export const fileViewer = {
   'viewer.open.as.text': 'Open as Text',
   'viewer.unsupported.format.message':
     'This file format is not directly supported, but you can try viewing it as text.',
+  'viewer.unsupported.format.choose': 'Or open as a specific format',
+  'viewer.format.switch': 'Format',
+  'viewer.format.auto': 'Auto Detect',
+  'viewer.format.select.other': 'More formats...',
 
   // Context menu
   'context.menu.open.as.text': 'Open as Text',
+  'context.menu.open.as.format': 'Open as Format',
   'context.menu.open.with': 'Open With',
+
+  // Format groups and labels
+  'openFormat.group.data': 'Data & Tables',
+  'openFormat.group.document': 'Text & Documents',
+  'openFormat.group.media': 'Media',
+  'openFormat.group.pointcloud': 'Point Cloud',
+  'openFormat.orc': 'ORC',
+  'openFormat.parquet': 'Parquet',
+  'openFormat.csv': 'CSV',
+  'openFormat.xlsx': 'Excel (XLSX)',
+  'openFormat.ods': 'ODS',
+  'openFormat.text': 'Plain Text',
+  'openFormat.markdown': 'Markdown',
+  'openFormat.json': 'JSON',
+  'openFormat.pdf': 'PDF',
+  'openFormat.word': 'Word (DOCX)',
+  'openFormat.presentation': 'PowerPoint (PPTX)',
+  'openFormat.image': 'Image',
+  'openFormat.video': 'Video',
+  'openFormat.audio': 'Audio',
+  'openFormat.pcd': 'PCD',
+  'openFormat.ply': 'PLY',
+  'openFormat.xyz': 'XYZ',
 
   // Built-in viewer names
   'viewer.builtin': 'Built-in Viewer',

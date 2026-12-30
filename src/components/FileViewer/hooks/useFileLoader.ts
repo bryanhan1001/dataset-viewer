@@ -2,9 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { configManager } from '../../../config';
 import { useStorageStore } from '../../../stores/storageStore';
 import type { FullFileSearchResult, SearchResult, StorageFile } from '../../../types';
-import { getFileType } from '../../../utils/fileTypes';
+import {
+  getFileType,
+  getFileTypeFromOverrideFormat,
+  type OverrideFormat,
+} from '../../../utils/fileTypes';
 
-export const useFileLoader = (file: StorageFile, filePath: string, forceTextMode?: boolean) => {
+export const useFileLoader = (
+  file: StorageFile,
+  filePath: string,
+  forceTextMode?: boolean,
+  overrideFormat?: OverrideFormat
+) => {
   const { getFileSize, getFileContent } = useStorageStore();
 
   const [content, setContent] = useState<string>('');
@@ -44,8 +53,11 @@ export const useFileLoader = (file: StorageFile, filePath: string, forceTextMode
   const [percentValue, setPercentValue] = useState<string>('');
 
   const config = configManager.getConfig();
-  const fileType = getFileType(file.basename);
-  const isTextBased = ['text', 'markdown'].includes(fileType);
+  const fileType = overrideFormat
+    ? getFileTypeFromOverrideFormat(overrideFormat)
+    : getFileType(file.basename);
+  const isTextBased =
+    ['text', 'markdown'].includes(fileType) || (!overrideFormat && !!forceTextMode);
 
   // 创建文件信息对象，包含所有文件类型判断逻辑
   const fileInfo = {
@@ -73,7 +85,7 @@ export const useFileLoader = (file: StorageFile, filePath: string, forceTextMode
         setError(null);
 
         // 对于非文本文件，不需要加载内容（除非强制加载或者启用了强制文本模式）
-        if (!fileInfo.isTextBased && !forceLoad && !forceTextMode) {
+        if (!isTextBased && !forceLoad) {
           // 清除之前的文本相关状态
           setContent('');
           setTotalSize(0);
@@ -115,13 +127,7 @@ export const useFileLoader = (file: StorageFile, filePath: string, forceTextMode
         setLoading(false);
       }
     },
-    [
-      filePath,
-      isTextBased,
-      config.streaming.maxInitialLoad,
-      config.streaming.chunkSize,
-      forceTextMode,
-    ]
+    [filePath, isTextBased, config.streaming.maxInitialLoad, config.streaming.chunkSize]
   );
 
   const handleScrollToBottom = useCallback(async () => {
@@ -362,6 +368,13 @@ export const useFileLoader = (file: StorageFile, filePath: string, forceTextMode
     },
     [isLargeFile, content, totalSize, filePath]
   );
+
+  // 切换文件或格式覆盖时重置元数据，避免 header 展示旧格式的统计信息
+  useEffect(() => {
+    setDataMetadata(null);
+    setPresentationMetadata(null);
+    setIsLargeFile(false);
+  }, [filePath, overrideFormat]);
 
   // 自动加载文件内容
   useEffect(() => {

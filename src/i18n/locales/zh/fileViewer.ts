@@ -152,10 +152,38 @@ export const fileViewer = {
   // 不支持格式的文本查看选项
   'viewer.open.as.text': '以文本格式打开',
   'viewer.unsupported.format.message': '此文件格式不被直接支持，您可以尝试以文本格式查看。',
+  'viewer.unsupported.format.choose': '或选择以指定格式打开',
+  'viewer.format.switch': '切换格式',
+  'viewer.format.auto': '自动识别',
+  'viewer.format.select.other': '其他格式...',
 
   // 右键菜单
   'context.menu.open.as.text': '以文本格式打开',
+  'context.menu.open.as.format': '以指定格式打开',
   'context.menu.open.with': '打开方式',
+
+  // 格式分组与名称
+  'openFormat.group.data': '数据表',
+  'openFormat.group.document': '文本与文档',
+  'openFormat.group.media': '媒体',
+  'openFormat.group.pointcloud': '点云',
+  'openFormat.orc': 'ORC',
+  'openFormat.parquet': 'Parquet',
+  'openFormat.csv': 'CSV',
+  'openFormat.xlsx': 'Excel (XLSX)',
+  'openFormat.ods': 'ODS',
+  'openFormat.text': '纯文本',
+  'openFormat.markdown': 'Markdown',
+  'openFormat.json': 'JSON',
+  'openFormat.pdf': 'PDF',
+  'openFormat.word': 'Word (DOCX)',
+  'openFormat.presentation': 'PowerPoint (PPTX)',
+  'openFormat.image': '图片',
+  'openFormat.video': '视频',
+  'openFormat.audio': '音频',
+  'openFormat.pcd': 'PCD',
+  'openFormat.ply': 'PLY',
+  'openFormat.xyz': 'XYZ',
 
   // 内置查看器名称
   'viewer.builtin': '内置查看器',

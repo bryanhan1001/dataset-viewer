@@ -6,7 +6,7 @@ import { defaultPluginAssociationService } from '../../services/defaultPluginAss
 import { pluginFramework, type ViewerOption } from '../../services/plugin/pluginFramework';
 import type { StorageFile } from '../../types';
 import { FileIcon } from '../../utils/fileIcons';
-import { getFileType } from '../../utils/fileTypes';
+import { getFileType, type OverrideFormat } from '../../utils/fileTypes';
 import { formatFileSize } from '../../utils/typeUtils';
 import { ContextMenu } from '../common/ContextMenu';
 
@@ -14,6 +14,7 @@ interface VirtualizedFileListProps {
   files: StorageFile[];
   onFileClick: (file: StorageFile) => void;
   onFileOpenAsText?: (file: StorageFile) => void;
+  onFileOpenAsFormat?: (file: StorageFile, format: OverrideFormat) => void;
   onFileOpenWithPlugin?: (file: StorageFile, pluginId: string) => void;
   height?: number;
   onScrollToBottom?: () => void;
@@ -23,6 +24,7 @@ export const VirtualizedFileList: FC<VirtualizedFileListProps> = ({
   files,
   onFileClick,
   onFileOpenAsText,
+  onFileOpenAsFormat,
   onFileOpenWithPlugin,
   height,
   onScrollToBottom,
@@ -179,6 +181,12 @@ export const VirtualizedFileList: FC<VirtualizedFileListProps> = ({
     }
   };
 
+  const handleOpenAsFormat = (format: OverrideFormat) => {
+    if (contextMenu.file && onFileOpenAsFormat) {
+      onFileOpenAsFormat(contextMenu.file, format);
+    }
+  };
+
   const handleOpenWithPlugin = (pluginId: string, setAsDefault: boolean) => {
     if (!contextMenu.file || !onFileOpenWithPlugin) {
       return;
@@ -306,6 +314,7 @@ export const VirtualizedFileList: FC<VirtualizedFileListProps> = ({
           compatiblePlugins={contextMenu.compatiblePlugins}
           defaultPluginId={contextMenu.defaultPluginId}
           onOpenAsText={handleOpenAsText}
+          onOpenAsFormat={onFileOpenAsFormat ? handleOpenAsFormat : undefined}
           onOpenWithPlugin={handleOpenWithPlugin}
           onClose={handleCloseContextMenu}
         />

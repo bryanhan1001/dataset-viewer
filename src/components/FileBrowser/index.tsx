@@ -25,6 +25,7 @@ import { useStorageStore } from '../../stores/storageStore';
 import type { StorageFile } from '../../types';
 import { commands } from '../../types/tauri-commands';
 import { copyToClipboard, showCopyToast, showErrorToast } from '../../utils/clipboard';
+import type { OverrideFormat } from '../../utils/fileTypes';
 import { cleanPath } from '../../utils/pathUtils';
 import { compareFileSize } from '../../utils/typeUtils';
 import {
@@ -51,7 +52,8 @@ interface FileBrowserProps {
     storageClient?: IStorageClient,
     files?: StorageFile[],
     forceTextMode?: boolean,
-    pluginId?: string
+    pluginId?: string,
+    overrideFormat?: OverrideFormat
   ) => void;
   onDisconnect: () => void;
   initialPath?: string;
@@ -898,6 +900,13 @@ export const FileBrowser: FC<FileBrowserProps> = ({
     onFileSelect(file, fullPath, currentStorageClient, files, true);
   };
 
+  const handleOpenAsFormat = (file: StorageFile, format: OverrideFormat) => {
+    // 以用户指定的格式打开文件（不依赖文件后缀）
+    const currentStorageClient = getCurrentClient();
+    const fullPath = currentPath ? `${currentPath}/${file.basename}` : file.basename;
+    onFileSelect(file, fullPath, currentStorageClient, files, false, undefined, format);
+  };
+
   const handleOpenWithPlugin = (file: StorageFile, pluginId: string) => {
     // 使用指定的插件打开文件
     const currentStorageClient = getCurrentClient();
@@ -1286,6 +1295,7 @@ export const FileBrowser: FC<FileBrowserProps> = ({
                         files={getDisplayFiles()}
                         onFileClick={handleItemClick}
                         onFileOpenAsText={handleOpenAsText}
+                        onFileOpenAsFormat={handleOpenAsFormat}
                         onFileOpenWithPlugin={handleOpenWithPlugin}
                         onScrollToBottom={handleScrollToBottom}
                       />
@@ -1294,6 +1304,7 @@ export const FileBrowser: FC<FileBrowserProps> = ({
                         files={getDisplayFiles()}
                         onFileClick={handleItemClick}
                         onFileOpenAsText={handleOpenAsText}
+                        onFileOpenAsFormat={handleOpenAsFormat}
                         onFileOpenWithPlugin={handleOpenWithPlugin}
                         onScrollToBottom={handleScrollToBottom}
                       />
